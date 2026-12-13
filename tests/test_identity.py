@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from src.identity import owner_from_context
+from scuti_bard.service.identity import owner_from_context
 
 
 def ctx(meta):

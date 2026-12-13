@@ -7,8 +7,8 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from src.middleware import TokenMiddleware
-from src.tokens import TokenStore
+from scuti_bard.service.middleware import TokenMiddleware
+from scuti_bard.service.tokens import TokenStore
 
 
 def store(tmp_path):

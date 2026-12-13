@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import hmac
 import os
+from collections.abc import Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
@@ -18,18 +20,20 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount
 from starlette.staticfiles import StaticFiles
 
-from src.admin_api import Slot, Usage, register
-from src.config import PARADEE_VOICES, PROJECT_DIR, Settings
-from src.contract import SpeakResult, VoiceList
-from src.engine import TtsEngine, build_engine, make_backends, probe_voices
-from src.errors import BardError, EngineFailed, IdentityRequired, QuotaExceeded
-from src.identity import owner_from_context
-from src.middleware import TokenMiddleware
-from src.tokens import TokenStore
-from src.options import live, make_config
-from src.runtime import Config
-from src.service import BardService
-from src.store import AudioStore
+from scuti_bard import Bard, BardError, EngineFailed
+
+from .admin_api import Backends, Slot, Usage, register
+from .backend import SPEECH_SLOT, BardSelection, probe_speech
+from .config import Settings
+from .contract import SpeakResult, VoiceList
+from .errors import IdentityRequired, QuotaExceeded
+from .identity import owner_from_context
+from .middleware import TokenMiddleware
+from .tokens import TokenStore
+from .options import live, make_config
+from .runtime import Config
+from .service import BardService, public_message
+from .store import AudioStore
 
 INSTRUCTIONS = (
     "Text to speech. Call tool_bard_speak with the text to say; the chat shows a player and a download link. "
@@ -37,7 +41,7 @@ INSTRUCTIONS = (
 )
 
 
-WEB_DIR = Path(os.environ.get("SERVICE_WEB_DIR") or PROJECT_DIR / "web")
+WEB_DIR = Path(__file__).with_name("web")
 
 # Public client requests retain the ordinary internal-token and owner checks.
 PLAYGROUND = {"operations": [{
@@ -95,21 +99,23 @@ CONNECT = {
 
 def build_app(
     settings: Settings,
-    engine: TtsEngine | None = None,
+    bard_factory: Callable[[], Bard] | None = None,
     config: Config | None = None,
 ) -> Starlette:
-    """`config` (default: from SERVICE_ADMIN_PASSWORD, see options.make_config) makes the options in options.py
-    changeable on /admin/ while running; without it they stay as the environment set them."""
-    config = config if config is not None else make_config(settings)
+    """Build the service. A zero-argument factory can supply a Bard for this app instance."""
+    if settings.exposed_without_auth:
+        raise ValueError("Bard refuses to start: an exposed bind requires SERVICE_ADMIN_PASSWORD.")
+    if not settings.admin_password.strip():
+        config = None
+    elif config is None:
+        config = make_config(settings)
     base, settings = settings, live(settings, config)
-    backends = make_backends(base)
+    backends = Backends(base.state_dir / "backends.json")
     tokens = TokenStore(base.state_dir / "tokens.json", "bard_")
     usage = Usage()
-    engine = engine or build_engine(base, backends)
+    selection = BardSelection(settings, backends, bard_factory)
     store = AudioStore(base.audio_dir, lambda: settings.ttl_seconds, lambda: settings.quota_bytes)
-    store.sweep()
-    # shortcut: these HTTP clients live as long as the process and are not closed on shutdown.
-    service = BardService(engine, store, settings)
+    service = BardService(selection, store)
     mcp = FastMCP(name="bard", instructions=INSTRUCTIONS, host=settings.host, port=settings.port)
 
     @mcp.tool(meta={"keywords": ["speak", "say", "read aloud", "tts", "voice", "audio"], "display_label": "Generating speech"})
@@ -125,7 +131,7 @@ def build_app(
             async with usage.track(owner, "speak"):
                 return await service.speak(owner, text, voice)
         except BardError as error:
-            raise ToolError(str(error)) from error
+            raise ToolError(public_message(error)) from None
 
     @mcp.tool(
         meta={"keywords": ["voices", "tts"], "display_label": "Listing voices"},
@@ -133,11 +139,18 @@ def build_app(
     )
     async def tool_bard_listVoices() -> VoiceList:
         """List the installed voices and the default one. Read-only."""
-        return await service.list_voices()
+        result, _ = await service.list_voices()
+        return result
 
     @mcp.custom_route("/health", methods=["GET"])
     async def health(request: Request) -> Response:
-        return JSONResponse({"ok": True, "ready": bool(backends.get("piper") or backends.get("paradee"))})
+        try:
+            async with asyncio.timeout(4.5):
+                bard, _, _ = await selection.current()
+                ready = bool(await bard.ready())
+        except (BardError, OSError, TimeoutError):
+            ready = False
+        return JSONResponse({"ok": True, "ready": ready})
 
     @mcp.custom_route("/api/files/{file_id}", methods=["GET"])
     async def audio(request: Request) -> Response:
@@ -173,7 +186,7 @@ def build_app(
                 result = await service.speak(owner, body.text, body.voice)
         except BardError as error:
             code = 401 if isinstance(error, IdentityRequired) else 413 if isinstance(error, QuotaExceeded) else 503 if isinstance(error, EngineFailed) else 400
-            return JSONResponse({"error": error.code, "message": str(error)}, status_code=code)
+            return JSONResponse({"error": error.code, "message": public_message(error)}, status_code=code)
         return JSONResponse({"file_id": result.file_id, "duration_s": result.duration_s, "voice": result.voice})
 
     @mcp.custom_route("/api/voices", methods=["GET"])
@@ -181,36 +194,55 @@ def build_app(
         """Only installed voices; clients choose a voice explicitly on each run."""
         if not request.headers.get("x-requester-username", "").strip():
             return JSONResponse({"error": "identity_required"}, status_code=401)
-        try:
-            result = await service.list_voices()
-        except BardError as error:
-            return JSONResponse({"error": error.code, "message": str(error)}, status_code=503 if isinstance(error, EngineFailed) else 400)
-        paradee = [v for v in result.voices if v in PARADEE_VOICES]
-        models = {"piper": [v for v in result.voices if v not in PARADEE_VOICES], "paradee": paradee}  # which model owns each voice
+        result, connected = await service.list_voices()
+        models = {"piper": [], "paradee": [] if connected else result.voices,
+                  "connected": result.voices if connected else []}
         return JSONResponse({"voices": result.voices, "models": models})
 
     async def status() -> list[dict[str, str]]:
-        try:
-            voices = f"{len(await asyncio.to_thread(engine.voices))} installed"
-        except BardError:
-            voices = "unavailable (a model service cannot be reached)"
-        modes = [("Piper", "piper"), ("Paradee", "paradee")]
-        where = [{"label": label, "value": "model service" if backends.get(key) else "not connected"} for label, key in modes]
-        return [{"label": "Default voice", "value": settings.voice}, {"label": "Voices", "value": voices}, *where]
+        (result, connected), downloaded = await asyncio.gather(service.list_voices(), selection.downloaded())
+        return [
+            {"label": "Default voice", "value": result.default or "Unavailable"},
+            {"label": "Voices", "value": f"{len(result.voices)} available"},
+            {"label": "Speech", "value": "Connected server" if connected else "Built-in Paradee"},
+            {"label": "Built-in model", "value": "Downloaded" if downloaded else "Not downloaded"},
+        ]
 
     if config is not None:
-        register(mcp, connect=CONNECT, service="Bard", admin_password=base.admin_password, usage=usage, backends=backends, tokens=tokens, status=status,
-                 playground=PLAYGROUND, slots=[
-            Slot("piper", "Piper", "Text to speech with Piper: the address of a TTS_Piper_Model service. Its token's projects list must include every voice Bard offers.",
-                 probe_voices, "http://127.0.0.1:29320", local=False),
-            Slot("paradee", "Paradee", "Text to speech with Paradee's four voices: the address of a TTS_Paradee_Model service.",
-                 probe_voices, "http://127.0.0.1:29321", local=False),
+        register(mcp, connect=CONNECT, service="Bard", admin_password=base.admin_password, usage=usage,
+                 backends=backends, tokens=tokens, status=status, playground=PLAYGROUND, slots=[
+            Slot(SPEECH_SLOT, "Speech", "Leave the address empty to use built-in Paradee. Connect LocalRouter or a compatible speech server to use it instead.",
+                 probe_speech, "http://127.0.0.1:29656", local=True),
         ])
+
+        def is_admin(request: Request) -> bool:
+            return hmac.compare_digest(request.headers.get("x-admin-password", "").encode("utf-8"),
+                                       base.admin_password.encode("utf-8"))
+
+        download_task: asyncio.Task[JSONResponse] | None = None
+
+        async def download_builtin() -> JSONResponse:
+            try:
+                bard = await selection.builtin()
+                await bard.download()
+            except Exception:
+                # Model libraries may raise errors containing local paths or upstream details.
+                return JSONResponse({"ok": False, "message": "Could not download the built-in model. Check that built-in support is installed and try again."}, status_code=503)
+            return JSONResponse({"ok": True, "message": "Built-in model downloaded."})
+
+        @mcp.custom_route("/admin/download", methods=["POST"])
+        async def admin_download(request: Request) -> Response:
+            nonlocal download_task
+            if not is_admin(request):
+                return JSONResponse({"ok": False, "message": "Wrong admin password."}, status_code=401)
+            if download_task is not None and not download_task.done():
+                return JSONResponse({"ok": False, "message": "A download is already running."}, status_code=409)
+            download_task = asyncio.create_task(download_builtin())
+            return await asyncio.shield(download_task)
 
         @mcp.custom_route("/admin/settings", methods=["GET", "PUT"])
         async def admin_settings(request: Request) -> Response:
-            given = request.headers.get("x-admin-password", "").encode("utf-8")
-            if not hmac.compare_digest(given, base.admin_password.encode("utf-8")):
+            if not is_admin(request):
                 return JSONResponse({"detail": "Wrong admin password."}, status_code=401)
             if request.method == "PUT":
                 try:
@@ -220,16 +252,24 @@ def build_app(
                 except (ValueError, KeyError, TypeError):
                     return JSONResponse({"detail": "Send {\"values\": {...}}."}, status_code=422)
                 try:
-                    voice = values.get("voice")
-                    if isinstance(voice, str) and voice.strip() not in await asyncio.to_thread(engine.voices):
-                        raise ValueError(f"Voice '{voice.strip()}' is not installed.")
                     await asyncio.to_thread(config.set, values)
                 except ValueError as error:
                     return JSONResponse({"detail": str(error)}, status_code=422)
-            return JSONResponse({"service": "Bard", "settings": config.describe()})
+            return JSONResponse({"service": "Bard", "settings": await asyncio.to_thread(config.describe)})
 
     app = mcp.streamable_http_app()
-    if config is not None and WEB_DIR.is_dir():
-        app.router.routes.append(Mount("/admin", StaticFiles(directory=WEB_DIR, html=True)))
-    app.add_middleware(TokenMiddleware, tokens=tokens if base.admin_password else None)
+    session_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(application: Starlette):
+        await selection.initialize()
+        await asyncio.to_thread(store.sweep)
+        async with session_lifespan(application) as state:
+            yield state
+
+    app.router.lifespan_context = lifespan
+    if config is not None:
+        web_dir = Path(os.environ.get("SERVICE_WEB_DIR") or WEB_DIR)
+        app.router.routes.append(Mount("/admin", StaticFiles(directory=web_dir, html=True, check_dir=False)))
+    app.add_middleware(TokenMiddleware, tokens=tokens if base.admin_password.strip() else None)
     return app

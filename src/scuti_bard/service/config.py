@@ -1,4 +1,4 @@
-"""Bard settings, read from the environment (and a local .env, never committed)."""
+"""Bard settings, read from the environment (and optional local dotenv files)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
+from scuti_bard import DEFAULT_VOICE, VOICES
+
+DEFAULT_VOICES = ",".join(VOICES)
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
@@ -17,9 +19,10 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 class Settings:
     host: str = "127.0.0.1"
     port: int = 29400
-    data_dir: Path = PROJECT_DIR / ".data"
+    data_dir: Path = Path(".data")
     config_dir: Path | None = None  # set when the data folder was moved: the folder that keeps settings.json
-    voice: str = "en_US-lessac-medium"
+    voice: str = DEFAULT_VOICE
+    voices: str = DEFAULT_VOICES
     ffmpeg: str = "ffmpeg"
     max_chars: int = 5000
     ttl_seconds: int = 24 * 3600
@@ -43,20 +46,17 @@ class Settings:
         return not self.admin_password.strip() and self.host not in LOOPBACK_HOSTS
 
 
-PARADEE_VOICES = ("af_heart", "bf_isabella", "am_puck", "bm_fable")  # the four voices of Paradee 1.2
-DEFAULT_VOICE = "en_US-lessac-medium"  # a Piper voice; the voice of each request picks Piper or Paradee
-
-
 def _from_environment() -> Settings:
     env = os.environ.get
     voice = env("SERVICE_VOICE") or DEFAULT_VOICE
     return Settings(
         host=env("SERVICE_HOST", "127.0.0.1"),
         port=int(env("SERVICE_PORT", "29400")),
-                data_dir=Path(env("SERVICE_DATA_DIR") or PROJECT_DIR / ".data"),
+        data_dir=Path(env("SERVICE_DATA_DIR") or ".data"),
         voice=voice,
+        voices=env("SERVICE_VOICES", DEFAULT_VOICES),
         ffmpeg=env("SERVICE_FFMPEG", "ffmpeg"),
-        max_chars=int(env("SERVICE_MAX_CHARS", "5000")),
+        max_chars=max(1, min(5000, int(env("SERVICE_MAX_CHARS", "5000")))),
         ttl_seconds=int(env("SERVICE_TTL_HOURS", "24")) * 3600,
         quota_bytes=int(env("SERVICE_QUOTA_MB", "200")) * 1024 * 1024,
         max_concurrent=int(env("SERVICE_MAX_CONCURRENT", "1")),
@@ -76,14 +76,14 @@ def with_saved_data_path(settings: Settings) -> Settings:
         return settings
     target = Path(saved.strip()).expanduser()
     if not target.is_absolute():
-        target = PROJECT_DIR / target
+        target = Path.cwd() / target
     try:
         target.mkdir(parents=True, exist_ok=True)
         probe = target / ".write-test"
         probe.write_text("x")
         probe.unlink()
     except OSError:
-        logging.getLogger(__name__).warning("Data folder %s cannot be written; using %s", target, settings.data_dir)
+        logging.getLogger(__name__).warning("The saved data folder cannot be written; using the default.")
         return settings
     return replace(settings, data_dir=target, config_dir=settings.data_dir)
 

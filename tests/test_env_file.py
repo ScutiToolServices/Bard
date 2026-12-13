@@ -2,7 +2,7 @@
 
 import os
 
-from src.runtime import load_env_file
+from scuti_bard.service.runtime import load_env_file
 
 
 def test_load_env_file_keeps_real_variables_and_returns_names(tmp_path, monkeypatch):

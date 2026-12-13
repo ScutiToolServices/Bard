@@ -1,8 +1,8 @@
 import pytest
 
-from src.config import Settings
-from src.options import live, make_config
-from src.runtime import Config, Setting, as_getter
+from scuti_bard.service.config import Settings
+from scuti_bard.service.options import live, make_config
+from scuti_bard.service.runtime import Config, Setting, as_getter
 
 COUNT = Setting("count", "Count", "int", 5, "T_COUNT", 1, 10)
 

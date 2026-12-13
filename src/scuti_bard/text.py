@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from src.errors import TextRejected
+from .errors import TextRejected
 
 _FENCE = re.compile(r"```.*?```", re.S)
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")

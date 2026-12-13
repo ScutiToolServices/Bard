@@ -1,7 +1,7 @@
 import pytest
 
-from src.errors import QuotaExceeded
-from src.store import AudioStore
+from scuti_bard.service.errors import QuotaExceeded
+from scuti_bard.service.store import AudioStore
 
 
 class Clock:
@@ -22,14 +22,14 @@ def store(tmp_path, clock):
     return AudioStore(tmp_path, ttl_seconds=60, quota_bytes=100, clock=clock)
 
 
-FID = AudioStore.file_id("v", "hello")
+FID = AudioStore.file_id("model", "v", "hello")
 
 
 def test_file_id_is_stable_32_char_hex_and_depends_on_voice_and_text():
-    assert FID == AudioStore.file_id("v", "hello")
+    assert FID == AudioStore.file_id("model", "v", "hello")
     assert len(FID) == 32 and int(FID, 16) >= 0
-    assert FID != AudioStore.file_id("w", "hello")
-    assert FID != AudioStore.file_id("v", "hello!")
+    assert FID != AudioStore.file_id("model", "w", "hello")
+    assert FID != AudioStore.file_id("model", "v", "hello!")
 
 
 def test_put_then_get_round_trips(store):
@@ -59,13 +59,13 @@ def test_expired_file_is_removed_on_get(store, clock, tmp_path):
 def test_put_rejects_a_write_over_the_quota(store):
     store.put("ann", FID, b"x" * 60, "v", 1.0)
     with pytest.raises(QuotaExceeded):
-        store.put("ann", AudioStore.file_id("v", "other"), b"x" * 60, "v", 1.0)
+        store.put("ann", AudioStore.file_id("model", "v", "other"), b"x" * 60, "v", 1.0)
 
 
 def test_put_frees_expired_files_before_checking_the_quota(store, clock):
     store.put("ann", FID, b"x" * 60, "v", 1.0)
     clock.now += 61
-    store.put("ann", AudioStore.file_id("v", "other"), b"x" * 60, "v", 1.0)
+    store.put("ann", AudioStore.file_id("model", "v", "other"), b"x" * 60, "v", 1.0)
 
 
 def test_sweep_removes_expired_files_for_every_owner(store, clock):

@@ -18,13 +18,13 @@ Use the tabs below the service name to open each admin page. The URL hash links 
 
 ## Model connections
 
-Open **Model connections**, choose a saved connection or **Another address**, enter the reachable model-service address and token, then use **Test connection** and **Save**. Changes apply to the next model call. Credentials are saved in the state folder and are never returned by admin APIs. A slot without an address cannot run a model locally.
+The one slot is **Speech**. With no address saved, Bard runs its built-in Paradee model. To use another model, choose a
+saved connection or **Another address**, enter the address and token of LocalRouter or a compatible server, then **Test
+connection** and **Save**. The test names the server's active speech model. Its voices cannot be listed, so type them
+into the **Connected server voices** setting. Credentials are stored in the state folder and never returned.
 
-Named connections can be reused by slots. Editing one updates the slots that use it; a connection in use cannot be deleted. **Disconnect slot** clears its saved connection. These remote-only services need a connection before inference works.
-
-Piper and Paradee slots call TTS_Piper_Model and TTS_Paradee_Model. Overview reports the default voice and available voice count. Bard holds no speech model.
-
-Readiness means at least one model-slot address is configured. It does not prove every slot is connected or a model can complete a request.
+**Download built-in model** (under service details) fetches the Paradee weights once; no request downloads them.
+Readiness means the model is downloaded, or the connected server answers with a speech model.
 
 ## Runtime & settings and Usage
 
@@ -41,7 +41,7 @@ Saved settings override environment defaults. **Reset** removes an option's save
 ## Try it: send a real request
 
 1. Sign in to `/admin/` and open **Playground**.
-2. Paste a service token into the token field. This is the public client token, not the admin password. Use a token made on **Access tokens** and supply a requester username; do not use a model-backend token.
+2. Paste a service token into the token field. This is the public client token, not the admin password. Use a token made on **Access tokens** and supply a requester username; do not use a model-connection token.
 3. Choose an operation, complete its labeled fields and send it. Requests go to this service's public route, with the same token scope, rate/admission limits and cache as a separate client.
 4. Read the HTTP status, elapsed time and response. NDJSON/SSE text appears while it arrives; JSON is formatted. HTTP errors, including 401, 422, 429 and 503, keep their response body visible. Use **Cancel** to abort an active request.
 5. Copy the curl equivalent to repeat the request elsewhere. The token is always a placeholder; fill it locally. For an upload, provide the indicated input file. Multi-step operations show their follow-up request too.
@@ -54,4 +54,4 @@ The browser caps uploads at **10 MiB**, displayed text at **256 KiB**, and binar
 
 Enter the requester username that will own the generated audio, choose an installed voice and enter text. `POST /api/speak` returns a file ID; the panel fetches `GET /api/files/{file_id}` with the same token and username and displays its MP3 with playback controls and a download. Voice choices come from `GET /api/voices`. This exercises the same text preparation, quotas, cache and engine selection as ordinary clients. Generated audio follows the normal retention policy.
 
-The public token is sent only in `X-Internal-Token`. The requester username is sent in `X-Requester-Username` and determines ownership and quota. Admin requests continue to use `X-Admin-Password`. The shared tool page learns its service-specific playground descriptor from authenticated admin status metadata. Deploy the complete `web/` directory, including `playground.js`.
+The public token is sent only in `X-Internal-Token`. The requester username is sent in `X-Requester-Username` and determines ownership and quota. Admin requests continue to use `X-Admin-Password`. The shared tool page learns its service-specific playground descriptor from authenticated admin status metadata. The page files ship inside the package.

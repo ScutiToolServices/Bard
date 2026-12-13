@@ -8,8 +8,8 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 from starlette.testclient import TestClient
 
-from src.admin_api import Backends, ProbeError, Slot, Usage, check, register
-from src.tokens import TokenStore
+from scuti_bard.service.admin_api import Backends, ProbeError, Slot, Usage, check, register
+from scuti_bard.service.tokens import TokenStore
 
 REAL_CLIENT = httpx.AsyncClient
 

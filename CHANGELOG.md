@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
+
+### Package and service
+
+Bard is now a package (`scuti_bard`) with the service built on it (`scuti_bard.service`). Paradee runs inside Bard by
+default, downloaded from the admin page; LocalRouter or a compatible server can replace it. Piper voices and the Piper
+and Paradee model connections are removed, the default voice is `af_heart`, Python 3.12 is required, and the start
+command is `python -m scuti_bard.service`.
+
+## Unreleased before 2.0.0
 
 ### Neutral dark theme
 

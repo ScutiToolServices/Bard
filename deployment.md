@@ -1,15 +1,12 @@
 # Deploying Bard
 
-Bard is one HTTP and MCP service (text to speech) on port 29400. It runs no model itself: it needs a TTS_Piper_Model (and optionally TTS_Paradee_Model) connection saved on its admin page.
-
-## Ways to run it
-
-Each path has its own guide. Pick one.
+One HTTP and MCP service on port 29400. It runs the built-in Paradee model itself once you download it on the admin
+page, or uses a speech server you connect there.
 
 | Path | Guide |
 |---|---|
 | Docker Desktop on this PC | [guide-docker-same-device.md](docs/guide-docker-same-device.md) |
-| Docker on another always-on machine, published with `run.bat` (Deploy) | [guide-docker-deployment-device.md](docs/guide-docker-deployment-device.md) |
+| Docker on another machine, published with `run.bat` (Deploy) | [guide-docker-deployment-device.md](docs/guide-docker-deployment-device.md) |
 | Directly on Windows, no Docker | [guide-no-docker-same-device.md](docs/guide-no-docker-same-device.md) |
 
 Once it runs, the admin page is covered by [guide-web-ui.md](docs/guide-web-ui.md).

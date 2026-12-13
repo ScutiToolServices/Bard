@@ -5,7 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 
-from src.tokens import TokenStore
+from .tokens import TokenStore
+
+
+def _route_path(scope) -> str:
+    path, root = scope.get("path", ""), scope.get("root_path", "")
+    if root and (path == root or path.startswith(root + "/")):
+        return path[len(root):]
+    return path
 
 TOKEN_HEADER = b"x-internal-token"
 
@@ -20,7 +27,7 @@ class TokenMiddleware:
         self._tokens = tokens
 
     async def __call__(self, scope, receive, send):
-        if self._tokens and scope["type"] in {"http", "websocket"} and _protected(scope.get("path", "")):
+        if self._tokens and scope["type"] in {"http", "websocket"} and _protected(_route_path(scope)):
             provided = dict(scope.get("headers") or []).get(TOKEN_HEADER, b"").decode("latin-1")
             row = await asyncio.to_thread(self._tokens.lookup, provided)
             wait = self._tokens.throttle(row) if row else None

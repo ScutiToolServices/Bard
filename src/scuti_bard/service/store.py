@@ -10,12 +10,14 @@ import json
 import os
 import re
 import time
+from threading import Lock
+from uuid import uuid4
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.errors import QuotaExceeded
-from src.runtime import as_getter
+from .errors import QuotaExceeded
+from .runtime import as_getter
 
 _ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -42,16 +44,20 @@ class AudioStore:
         self._ttl = as_getter(ttl_seconds)
         self._quota = as_getter(quota_bytes)
         self._clock = clock
+        self._lock = Lock()
 
     @staticmethod
-    def file_id(voice: str, text: str) -> str:
-        return hashlib.sha256(f"{voice}\0{text}".encode("utf-8")).hexdigest()[:32]
+    def file_id(identity: str | None, voice: str, text: str) -> str:
+        if identity is None:
+            return uuid4().hex
+        key = json.dumps([identity, voice, text], ensure_ascii=False).encode("utf-8")
+        return hashlib.sha256(key).hexdigest()[:32]
 
     def _owner_dir(self, owner: str) -> Path:
         return self._root / hashlib.sha256(owner.encode("utf-8")).hexdigest()[:16]
 
     def _expired(self, stored: StoredAudio) -> bool:
-        return stored.created_at + self._ttl() <=self._clock()
+        return stored.created_at + self._ttl() <= self._clock()
 
     @staticmethod
     def _read(owner_dir: Path, file_id: str) -> StoredAudio | None:
@@ -61,7 +67,7 @@ class AudioStore:
             return StoredAudio(
                 file_id, mp3, info["voice"], float(info["duration_s"]), mp3.stat().st_size, float(info["created_at"])
             )
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, TypeError, KeyError):
             return None
 
     @staticmethod
@@ -76,7 +82,11 @@ class AudioStore:
         os.replace(tmp, path)
 
     def get(self, owner: str, file_id: str) -> StoredAudio | None:
-        if not _ID.match(file_id):
+        with self._lock:
+            return self._get(owner, file_id)
+
+    def _get(self, owner: str, file_id: str) -> StoredAudio | None:
+        if not _ID.fullmatch(file_id):
             return None
         owner_dir = self._owner_dir(owner)
         stored = self._read(owner_dir, file_id)
@@ -102,6 +112,10 @@ class AudioStore:
         return sum(self._sweep_dir(d) for d in self._root.iterdir() if d.is_dir())
 
     def put(self, owner: str, file_id: str, mp3: bytes, voice: str, duration_s: float) -> StoredAudio:
+        with self._lock:
+            return self._put(owner, file_id, mp3, voice, duration_s)
+
+    def _put(self, owner: str, file_id: str, mp3: bytes, voice: str, duration_s: float) -> StoredAudio:
         owner_dir = self._owner_dir(owner)
         owner_dir.mkdir(parents=True, exist_ok=True)
         self._sweep_dir(owner_dir)
@@ -111,5 +125,9 @@ class AudioStore:
         created = self._clock()
         meta = {"voice": voice, "duration_s": duration_s, "created_at": created}
         self._write(owner_dir / f"{file_id}.json", json.dumps(meta).encode("utf-8"))
-        self._write(owner_dir / f"{file_id}.mp3", mp3)
+        try:
+            self._write(owner_dir / f"{file_id}.mp3", mp3)
+        except OSError:
+            (owner_dir / f"{file_id}.json").unlink(missing_ok=True)
+            raise
         return StoredAudio(file_id, owner_dir / f"{file_id}.mp3", voice, duration_s, len(mp3), created)

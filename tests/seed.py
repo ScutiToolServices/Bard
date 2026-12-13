@@ -2,7 +2,7 @@
 
 import json
 
-from src.tokens import _hash
+from scuti_bard.service.tokens import _hash
 
 
 def seed_token(settings, token="tok", **extra):

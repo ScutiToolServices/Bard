@@ -4,7 +4,7 @@ from __future__ import annotations
 
 
 def owner_from_context(ctx) -> str:
-    meta = ctx.request_context.meta
+    meta = ctx.request_context.meta if ctx is not None else None
     requester = (meta.model_extra or {}).get("requester") if meta is not None else None
     username = requester.get("username") if isinstance(requester, dict) else None
     return username.strip() if isinstance(username, str) else ""

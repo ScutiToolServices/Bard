@@ -2,8 +2,8 @@
 
 import json
 
-from src.config import load_settings
-from src.options import make_config
+from scuti_bard.service.config import load_settings
+from scuti_bard.service.options import make_config
 
 
 def first_folder(tmp_path, monkeypatch, saved):

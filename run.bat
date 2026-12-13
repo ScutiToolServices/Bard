@@ -1,7 +1,7 @@
 @echo off
-REM Starts the Bard Service on port 29400 (syncs .venv with uv on each run).
+REM Starts the rebuilt Bard service on port 29400 (syncs .venv with uv on each run).
 REM LABEL: Bard Service
-REM DESCRIPTION: Text to speech MCP tool server (Piper or Paradee) for Citadel and Ember.
+REM DESCRIPTION: Text to speech MCP tool server (built-in Paradee) for Citadel and Ember.
 cd /d "%~dp0"
 if /i "%~1"=="run" goto run
 if /i "%~1"=="deploy" goto deploy
@@ -23,7 +23,7 @@ if errorlevel 2 goto deploy
 goto run
 
 :run
-uv sync
+uv sync --extra builtin --extra service
 if errorlevel 1 (
     echo uv sync failed. Install uv: winget install astral-sh.uv
     pause
@@ -31,7 +31,7 @@ if errorlevel 1 (
 )
 call .venv\Scripts\activate.bat
 
-python -m src.run --dotenv
+python -m scuti_bard.service --dotenv
 pause
 exit /b 0
 
