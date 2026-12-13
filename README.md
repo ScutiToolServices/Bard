@@ -1,81 +1,102 @@
 # Bard
 
-Text to speech for Ember. A TTS_Piper_Model or TTS_Paradee_Model service synthesizes the voice, ffmpeg encodes MP3, and Armory proxies the tools as the `bard` extension. Ember plays the result in chat through `GET /api/bard/audio/{file_id}`.
+Text to speech, built two ways from one repository:
 
-## Tools
+| Output | Import | What it is |
+|---|---|---|
+| Package | `scuti_bard` | Markdown cleanup, speaking and connectors, for your own Python code |
+| Service | `scuti_bard.service` | HTTP and MCP on port 29400, admin page, tokens, stored audio, Docker |
 
-| Tool | Purpose |
-| --- | --- |
-| `tool_bard_speak` | Turn text into an MP3 owned by the asking user. Returns `file_id`, `duration_s`, `size_bytes`, `cached`, `message`. |
-| `tool_bard_listVoices` | List installed voices and the default. Read-only. Open to every user. |
+The built-in model is [Paradee](https://github.com/ScutiModelLibraries/scuti_tts_paradee), run on the CPU, with four
+voices: `af_heart` (default), `bf_isabella`, `am_puck`, `bm_fable`. It can be swapped for LocalRouter or any server
+with the same speech API.
 
-## Engines
+Python 3.12 or newer. MP3 output needs `ffmpeg`.
 
-Bard runs no speech engine itself. Connect a `TTS_Piper_Model` and/or a `TTS_Paradee_Model` service on the admin page first; until one is connected the voice list is empty and speaking fails. Both sit behind one list: the `voice` of each request picks the service, and the list holds the Piper voices the token may use plus Paradee's four when its service is connected.
+## Package
 
-| | Piper | Paradee |
-| --- | --- | --- |
-| Voices | Any voice installed on the TTS_Piper_Model service. | Four fixed voices in one 8.5 MB model: `af_heart` (default), `bf_isabella`, `am_puck`, `bm_fable`. |
-| Measured here | About 24x real time, 280 MB. | About 36x real time, 600 MB. |
+```bash
+uv add "scuti-bard[builtin] @ git+https://github.com/ScutiToolServices/Bard.git"
+```
 
-`SERVICE_VOICE` is the default voice (a Piper voice unless you name a Paradee one). Voice names differ between the engines, so cached audio from one engine is never served for the other. 
+```python
+import asyncio
+from pathlib import Path
 
-## Setup
+from scuti_bard import Bard
 
-1. `uv sync` (`winget install astral-sh.uv` first if uv is missing)
-2. Start a `TTS_Piper_Model` (and optionally `TTS_Paradee_Model`) service and make a token for Bard on its admin page; its projects list must include every voice Bard offers.
-3. Copy `.env.example` to `.env` and set `SERVICE_ADMIN_PASSWORD`. After Bard starts, open `/admin/` and make a token for Armory on **Access tokens**.
-4. `run.bat run` (loads `.env`; `uv run python -m src.run --dotenv` does the same), then start Armory (it connects to Bard at startup, so Bard goes first).
-5. Register it in Armory's `configs/config_extensions.json` (see `config_extensions.json.example`, entry `bard`) and set `bard_url` in ember_api's `configs/config_app.json` if Bard is not on `http://127.0.0.1:29400`.
 
-## Configuration
+async def main() -> None:
+    bard = Bard(models_dir="models")
+    await bard.download()  # once; speaking never downloads by itself
+    speech = await bard.speak("Hello from Bard.", "am_puck")  # WAV; format="mp3" needs ffmpeg
+    Path("hello.wav").write_bytes(speech.audio)
+
+
+asyncio.run(main())
+```
+
+Use another model by passing a connector. Leave out `[builtin]` if you only do this.
+
+```python
+from scuti_bard import Bard, HttpConnector
+
+bard = Bard(HttpConnector("http://127.0.0.1:29656", token="...", voices=["af_heart"]))
+```
+
+`HttpConnector` calls `POST /v1/audio/speech` and `GET /v1/models` with `Authorization: Bearer <token>`. Any object with
+`voices`, `synthesize`, `identity` and `ready` (see `SpeechConnector`) works too.
+
+Errors are `TextRejected`, `VoiceUnavailable` and `EngineFailed`, all subclasses of `BardError`.
+
+## Service
+
+1. Copy `.env.example` to `.env` and set `SERVICE_ADMIN_PASSWORD`.
+2. `run.bat run` (or `uv sync --extra builtin --extra service`, then `uv run python -m scuti_bard.service --dotenv`).
+3. Open `http://127.0.0.1:29400/admin/`, press **Download built-in model**, and make a token under **Access tokens**.
+
+To use another model, save its address and token under **Model connections** and list its voices in the **Connected
+server voices** setting. Clear the connection to go back to the built-in one.
+
+### Tools and routes
+
+| Call | Purpose |
+|---|---|
+| `tool_bard_speak` | Turn text into an MP3 owned by the asking user. |
+| `tool_bard_listVoices` | List the voices and the default. |
+| `POST /api/speak` | `{text, voice?}` to `{file_id, duration_s, voice}`. |
+| `GET /api/voices` | `{voices, models}`. |
+| `GET /api/files/{file_id}` | The MP3, for its owner only. |
+| `GET /health` | No token. `ready` is false until the model is downloaded or a server is reachable. |
+
+`/mcp` and `/api/*` need a token in `X-Internal-Token`; the HTTP routes also need `X-Requester-Username`.
+
+### Settings
 
 | Variable | Default | Purpose |
-| --- | --- | --- |
+|---|---|---|
 | `SERVICE_HOST` / `SERVICE_PORT` | `127.0.0.1` / `29400` | Listen address. |
-| `SERVICE_VOICE` | `en_US-lessac-medium` | Default voice. |
-| `SERVICE_MAX_CHARS` | `5000` | Longest text accepted after Markdown is stripped. |
-| `SERVICE_TTL_HOURS` | `24` | How long audio is kept. |
-| `SERVICE_QUOTA_MB` | `200` | Audio storage per user. |
-| `SERVICE_MAX_CONCURRENT` | `1` | Simultaneous syntheses. |
-| `SERVICE_FFMPEG` | `ffmpeg` | ffmpeg executable. |
+| `SERVICE_ADMIN_PASSWORD` | empty | Unlocks `/admin/` and turns token checks on. Required off loopback. |
+| `SERVICE_DATA_DIR` | `.data` in the working folder | Settings, tokens, weights and audio. |
+| `SERVICE_VOICE` / `SERVICE_VOICES` | `af_heart` / the four above | Default voice; voices of a connected server. |
+| `SERVICE_MAX_CHARS` | `5000` | Longest text after Markdown is stripped. |
+| `SERVICE_TTL_HOURS` / `SERVICE_QUOTA_MB` | `24` / `200` | How long audio is kept; storage per user. |
+| `SERVICE_MAX_CONCURRENT` / `SERVICE_FFMPEG` | `1` / `ffmpeg` | Jobs at once; ffmpeg program. |
 
-## Notes
+All but the first three can also be changed on the admin page.
 
-- Audio is private to the asking user (their username from Armory's `forward_requester`) and expires after the time-to-live.
-- Check the voice's licence before redistributing it; voices are downloaded, not committed.
+## Upgrading from 1.x
 
-## HTTP speech for Ember
-
-`POST /api/speak` accepts JSON `{text, voice?}` and returns `{file_id, duration_s, voice}` through `BardService.speak`. Markdown cleanup, the 5,000 cleaned-character cap, owner cache, quota and synthesis semaphore all apply. `GET /api/voices` returns `{voices: string[]}` containing installed voices only. Both require `X-Requester-Username` and a token from the admin page, just like `/api/files/{file_id}`. Invalid text/voice is 400, quota is 413 and synthesis failure is 503.
-
-Ember proxies these routes with `tools.execute` and `files.download`. Its Read aloud action asks for a voice on every run, strips Markdown, batches at 3,500 characters and synthesizes one batch ahead during playback. Stop aborts pending browser requests and playback; already completed audio retains the existing owner and TTL rules. Agent-triggered audio cards and all MCP tools keep their existing behavior.
-
-### Releasing
-
-A plain publish (`run.bat`, Deploy, option 1) only updates the `live` branch, so it is fine for test deploys. A release is a separate step: set `VERSION` (and `pyproject.toml` where it has a version, to the same number), commit, then run `run.bat`, Deploy, option R or `py tools\publish_live.py --release`. That publishes to `live` and tags the `main` commit `vX.Y.Z` and the live commit `live-vX.Y.Z`. A version already released with different live files is refused, so bump `VERSION`. While a version is not officially released yet, add `--replace` to move its tags.
-
-`run.bat`, Build the release ZIP, then builds `_zip_versions\Bard-<VERSION>.zip` (no `tools/`, no git-ignored files, no older ZIPs; `.env.example` is included) and opens GitHub's new-release page for the tag.
-
-## Admin page
-
-With `SERVICE_ADMIN_PASSWORD` set, open `/admin/` and sign in. The service tabs include **Overview**, **Playground**, **Access tokens**, **Model connections**, **Runtime & settings**, **Usage** and **Connections**. Each tab has a direct URL hash.
-
-Piper and Paradee slots call TTS_Piper_Model and TTS_Paradee_Model. Overview reports the default voice and available voice count. Bard holds no speech model.
-
-Overview reads `/health` and the service status. Usage shows calls, errors and average time per requester, and resets on restart. Model connections keeps slot test/save/reset and reusable named connections. Runtime & settings saves options and marks those needing a restart. Access tokens creates and revokes caller tokens; Connect & API lists addresses and endpoints with Copy buttons. Admin authentication remains separate from public request tokens. See [the web UI guide](docs/guide-web-ui.md).
-
-## Try it from the admin page
-
-Open `/admin/#playground` and use **Playground** with a token from **Access tokens** and a requester username. The token is held only in memory, separate from admin sign-in. Requests use the ordinary public API, quotas and cache; the panel shows HTTP status, latency, output, cancellation and curl with a token placeholder. See [the web UI guide](docs/guide-web-ui.md).
-
-Enter the requester username that will own the generated audio, choose an installed voice and enter text. `POST /api/speak` returns a file ID; the panel fetches `GET /api/files/{file_id}` with the same token and username and displays its MP3 with playback controls and a download. Voice choices come from `GET /api/voices`. This exercises the same text preparation, quotas, cache and engine selection as ordinary clients. Generated audio follows the normal retention policy.
+- Piper voices are gone. A request for one is refused; the default is now `af_heart`.
+- Saved Piper and Paradee connections are ignored.
+- Start with `python -m scuti_bard.service` instead of `python -m src.run`.
 
 ## Documentation
 
-- [Purpose: input, output and what it is for](docs/purpose.md)
+- [Purpose](docs/purpose.md)
 - [Deployment](deployment.md)
 - [Changelog](CHANGELOG.md)
 - [Docker on this PC](docs/guide-docker-same-device.md)
 - [Docker on another machine](docs/guide-docker-deployment-device.md)
 - [Run without Docker](docs/guide-no-docker-same-device.md)
+- [Web UI](docs/guide-web-ui.md)

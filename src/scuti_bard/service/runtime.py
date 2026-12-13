@@ -15,7 +15,8 @@ from typing import Any, Literal
 
 def load(path: str | os.PathLike[str]) -> dict:
     try:
-        return json.loads(Path(path).read_text("utf-8"))
+        value = json.loads(Path(path).read_text("utf-8"))
+        return value if isinstance(value, dict) else {}
     except (FileNotFoundError, ValueError):
         return {}
 
@@ -66,7 +67,7 @@ def _coerce(spec: Setting, value: Any, from_env: bool = False) -> Any:
         if spec.kind == "int" and isinstance(value, float) and not value.is_integer():
             raise ValueError
         number = int(value) if spec.kind == "int" else float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f"{spec.label} must be a {'whole ' if spec.kind == 'int' else ''}number") from None
     if (spec.minimum is not None and number < spec.minimum) or (spec.maximum is not None and number > spec.maximum):
         raise ValueError(f"{spec.label} must be between {spec.minimum} and {spec.maximum}")
@@ -130,7 +131,7 @@ class Config:
         for key, value in values.items():
             spec = self._schema.get(key)
             if spec is None:
-                raise ValueError(f"Unknown setting {key!r}")
+                raise ValueError("Unknown setting.")
             checked[key] = None if value is None else _coerce(spec, value)
         data = load(self._path)
         for key, value in checked.items():

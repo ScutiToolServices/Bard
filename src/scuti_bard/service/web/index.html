@@ -60,7 +60,7 @@ small { display: block; margin-top: 6px; color: var(--muted); }
 .signin img { width: 42px; height: 42px; margin-bottom: 18px; }
 .signin h1 { font-size: 1.65rem; margin-bottom: 8px; }
 .signin .muted { margin-bottom: 24px; }
-.content { max-width: 1320px; margin-inline: auto; padding: 32px 34px 24px; }
+.content { padding: 32px 34px 24px; }
 .service-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; }
 .service-heading h1 { font-size: 2.8rem; line-height: 1.07; font-weight: 680; letter-spacing: -.035em; overflow-wrap: anywhere; }
 .service-title { display: flex; align-items: center; gap: 15px; min-width: 0; }
@@ -162,6 +162,7 @@ th:last-child, td:last-child { padding-right: 0; }
 .result, .note { min-height: 1.5em; margin-top: 10px; overflow-wrap: anywhere; }
 .result.ok, .note { color: var(--ok); }
 .result.bad, .error { color: var(--error); }
+#download-model { min-height: 44px; }
 .error { overflow-wrap: anywhere; }
 #error:not(:empty) { margin: 16px 0; padding: 14px 0; }
 #notice { min-height: 1.5em; color: var(--ok); margin-top: 18px; }
@@ -320,6 +321,8 @@ pre { padding: 14px 16px; border-radius: var(--radius); background: var(--surfac
         <section class="overview-panel" aria-labelledby="status-title">
           <div class="overview-heading"><div><h2 id="status-title">Service details</h2><p class="muted">Identity, endpoints and runtime status</p></div></div>
           <dl id="tiles" class="tiles"></dl>
+          <button type="button" id="download-model" aria-describedby="download-result">Download built-in model</button>
+          <p id="download-result" class="result" role="status"></p>
         </section>
       </div>
       <section class="overview-panel" aria-labelledby="token-summary-title">
@@ -385,14 +388,14 @@ let session = new AbortController(), sessionVersion = 0, refreshing = false;
 let latestStatus = null, latestBackends = [], tokenCount = 0, healthVersion = 0;
 try { password = sessionStorage.getItem("admin") || ""; } catch {}
 
-async function call(path, method = "GET", body) {
+async function call(path, method = "GET", body, timeout = 15000) {
   const version = sessionVersion, signal = session.signal;
   let response;
   try {
     response = await fetch(path, {
       method, headers: {"X-Admin-Password": password, "Content-Type": "application/json"},
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)])
+      signal: timeout === null ? signal : AbortSignal.any([signal, AbortSignal.timeout(timeout)])
     });
   } catch {
     if (signal.aborted || version !== sessionVersion) throw new DOMException("Session ended", "AbortError");
@@ -401,7 +404,7 @@ async function call(path, method = "GET", body) {
   const data = await response.json().catch(() => ({}));
   if (signal.aborted || version !== sessionVersion) throw new DOMException("Session ended", "AbortError");
   if (!response.ok) {
-    const error = new Error(data.detail || "Request failed (" + response.status + ").");
+    const error = new Error(data.detail || data.message || "Request failed (" + response.status + ").");
     error.status = response.status;
     throw error;
   }
@@ -496,7 +499,7 @@ function showHealth(data, unavailable = false) {
     ? "Could not check service health. Refresh status to try again."
     : ready
       ? "The service reports ready. Connection tests can verify each model backend separately."
-      : "Review model connections and service details. Missing connections or an unavailable model can prevent processing.";
+      : "Check the built-in model download or the connected speech server in Service details.";
 }
 async function refreshHealth() {
   const version = sessionVersion, signal = session.signal, check = ++healthVersion;
@@ -766,8 +769,9 @@ function renderConnect(c) {
   add("A Docker container calling this PC", "http://host.docker.internal:" + published, "Docker Desktop, or Linux with host-gateway.");
   group("Endpoints");
   for (const p of c.paths) {
-    const base = p.method === "WS" ? location.origin.replace(/^http/, "ws") : location.origin;
-    add(p.label + " (" + p.method + ")", base + p.path, p.note);
+    const endpoint = new URL(p.path.slice(1), new URL("../", location.href));
+    if (p.method === "WS") endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
+    add(p.label + " (" + p.method + ")", endpoint.href, p.note);
   }
   $("connect-list").replaceChildren(...rows);
 }
@@ -1139,6 +1143,9 @@ function closeSession() {
   $("token-form").reset(); clearConnectionForm();
   for (const field of document.querySelectorAll('input[type="password"]')) field.value = "";
   $("notice").textContent = $("note").textContent = "";
+  $("download-result").textContent = "";
+  $("download-result").className = "result";
+  $("download-model").disabled = false;
   $("signin-button").disabled = false;
   $("login").append($("error"));
   latestStatus = null; latestBackends = []; tokenCount = 0; connections = []; rows = [];
@@ -1146,6 +1153,26 @@ function closeSession() {
 }
 $("signout").onclick = () => { closeSession(); $("error").textContent = ""; };
 $("refresh-status").onclick = refreshStatus;
+$("download-model").onclick = async () => {
+  const version = sessionVersion, button = $("download-model"), result = $("download-result");
+  button.disabled = true;
+  result.className = "result";
+  result.textContent = "Downloading the built-in model…";
+  try {
+    const data = await call("download", "POST", undefined, null);
+    if (version !== sessionVersion) return;
+    result.className = data.ok ? "result ok" : "result bad";
+    result.textContent = data.message;
+    refreshStatus();
+  } catch (error) {
+    if (version !== sessionVersion || error.name === "AbortError") return;
+    if (error.status === 401) { fail(error); return; }
+    result.className = "result bad";
+    result.textContent = error.message;
+  } finally {
+    if (version === sessionVersion) button.disabled = false;
+  }
+};
 window.addEventListener("pagehide", () => { dropPlaygroundToken(); session.abort(); playground?.reset(); clearInterval(refreshTimer); });
 window.addEventListener("pageshow", event => { if (event.persisted && password) open(password); });
 if (password) open(password);

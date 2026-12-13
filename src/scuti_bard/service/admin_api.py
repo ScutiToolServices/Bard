@@ -33,14 +33,17 @@ from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, AsyncIterator, Awaitable, Callable
+from threading import Lock
+from typing import Any, AsyncIterator, Awaitable, Callable, TypeVar
 from urllib.parse import urlsplit
 
 import httpx
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from src.tokens import TokenStore
+from .tokens import TokenStore
+
+_T = TypeVar("_T")
 
 MAX_USERS = 200
 MAX_URL = 300
@@ -109,6 +112,14 @@ class Backends:
         self._defaults = defaults or {}
         self._stamp: tuple[int, int] | None = None
         self._saved: dict[str, dict[str, str]] = {}
+        self._lock = Lock()
+
+    async def call(self, operation: Callable[..., _T], *args: Any) -> _T:
+        def run() -> _T:
+            with self._lock:
+                return operation(*args)
+
+        return await asyncio.to_thread(run)
 
     def _load(self) -> None:
         """Read the file again when it changed (another replica, or a hand edit)."""
@@ -257,7 +268,11 @@ async def check(url: str, token: str, path: str, *, method: str = "GET", **kwarg
 
 
 def _valid_url(url: str) -> bool:
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        parts.port  # validate the port when present
+    except ValueError:
+        return False
     return (len(url) <= MAX_URL and parts.scheme in ("http", "https") and bool(parts.hostname)
             and not parts.username and not parts.password and not parts.fragment and not parts.query)
 
@@ -281,7 +296,10 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
                  **backends.describe(s.key)} for s in slots]
 
     def listing() -> dict[str, Any]:
-        return {"service": service, "backends": describe(), "connections": backends.connections()}
+        connections = backends.connections()
+        for row in connections:
+            row["used_by"] = [key for key in row["used_by"] if key in by_key]
+        return {"service": service, "backends": describe(), "connections": connections}
 
     async def body_of(request: Request) -> dict[str, Any]:
         try:
@@ -298,7 +316,7 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
         if not url and not slot.local:
             raise ValueError(f"{slot.label} needs the address of its model service.")
         if url and not _valid_url(url):
-            raise ValueError("The address must look like http://host:port, with no user name, query or fragment.")
+            raise ValueError("Enter an HTTP or HTTPS address with no username, query or fragment.")
         if any(v is not None and len(v) > MAX_TOKEN for v in (token, admin)):
             raise ValueError("That token or password is too long.")
         return url, token, admin
@@ -337,7 +355,7 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
     async def admin_backends(request: Request) -> Response:
         if (refused := denied(request)) is not None:
             return refused
-        return JSONResponse(listing())
+        return JSONResponse(await backends.call(listing))
 
     @mcp.custom_route("/admin/backends/{key}", methods=["PUT", "DELETE"])
     async def admin_backend(request: Request) -> Response:
@@ -347,28 +365,28 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
         if slot is None:
             return JSONResponse({"detail": "No such model service slot."}, status_code=404)
         if request.method == "DELETE":
-            await asyncio.to_thread(backends.reset, slot.key)
+            await backends.call(backends.reset, slot.key)
         else:
             try:
                 data = await body_of(request)
                 if "connection" in data:
-                    if not isinstance(data["connection"], str) or backends.connection(data["connection"]) is None:
+                    if not isinstance(data["connection"], str) or await backends.call(backends.connection, data["connection"]) is None:
                         raise ValueError("No such saved connection.")
-                    if slot.admin and not backends.connection_admin(data["connection"]):
+                    if slot.admin and not await backends.call(backends.connection_admin, data["connection"]):
                         raise ValueError(f"That connection has no {slot.admin}. Edit it and add one.")
                 elif "url" not in data:
                     raise ValueError("Send {\"url\": text, \"token\": text} or {\"connection\": name}.")
                 else:
                     url, token, admin = cleaned(slot, data)
-                    if slot.admin and url and not (admin or backends.admin_password(slot.key)):
+                    if slot.admin and url and not (admin or await backends.call(backends.admin_password, slot.key)):
                         raise ValueError(f"{slot.label} needs its {slot.admin} with the address.")
             except ValueError as error:
                 return JSONResponse({"detail": str(error)}, status_code=422)
             if "connection" in data:
-                await asyncio.to_thread(backends.use, slot.key, data["connection"])
+                await backends.call(backends.use, slot.key, data["connection"])
             else:
-                await asyncio.to_thread(backends.set, slot.key, url, token, admin)
-        return JSONResponse(listing())
+                await backends.call(backends.set, slot.key, url, token, admin)
+        return JSONResponse(await backends.call(listing))
 
     @mcp.custom_route("/admin/connections/{name}", methods=["PUT", "DELETE"])
     async def admin_connection(request: Request) -> Response:
@@ -376,22 +394,22 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
             return refused
         name = request.path_params["name"]
         if request.method == "DELETE":
-            used = next((c["used_by"] for c in backends.connections() if c["name"] == name), [])
-            if used:
-                return JSONResponse({"detail": "A slot still uses that connection: " + ", ".join(used) + "."}, status_code=409)
-            await asyncio.to_thread(backends.delete_connection, name)
-            return JSONResponse(listing())
+            used = next((c["used_by"] for c in await backends.call(backends.connections) if c["name"] == name), [])
+            if any(key in by_key for key in used):
+                return JSONResponse({"detail": "A slot still uses that connection."}, status_code=409)
+            await backends.call(backends.delete_connection, name)
+            return JSONResponse(await backends.call(listing))
         try:
             if not NAME.fullmatch(name):
                 raise ValueError("The name takes 1 to 40 letters, digits, spaces, dots, dashes or underscores.")
             data = await body_of(request)
             url, token, admin = cleaned(Slot("", "A connection", "", _unused, local=False), data)
-            if backends.connection(name) is None and len(backends.connections()) >= MAX_CONNECTIONS:
+            if await backends.call(backends.connection, name) is None and len(await backends.call(backends.connections)) >= MAX_CONNECTIONS:
                 raise ValueError("Too many saved connections.")
         except ValueError as error:
             return JSONResponse({"detail": str(error)}, status_code=422)
-        await asyncio.to_thread(backends.save_connection, name, url, token, admin)
-        return JSONResponse(listing())
+        await backends.call(backends.save_connection, name, url, token, admin)
+        return JSONResponse(await backends.call(listing))
 
     @mcp.custom_route("/admin/backends/{key}/test", methods=["POST"])
     async def admin_backend_test(request: Request) -> Response:
@@ -404,16 +422,17 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
         picked = data.get("connection")
         try:
             if "connection" in data:
-                if not isinstance(picked, str) or backends.connection(picked) is None:
+                connection = await backends.call(backends.connection, picked) if isinstance(picked, str) else None
+                if connection is None:
                     raise ValueError("No such saved connection.")
-                url, token = backends.connection(picked)  # type: ignore[misc]
+                url, token = connection
             else:
-                url, token, _ = cleaned(slot, data) if "url" in data else ((backends.get(slot.key) or ("", ""))[0], None, None)
+                url, token, _ = cleaned(slot, data) if "url" in data else ((await backends.call(backends.get, slot.key) or ("", ""))[0], None, None)
         except ValueError as error:
             return JSONResponse({"detail": str(error)}, status_code=422)
         if not url:
             return JSONResponse({"ok": True, "message": "Runs inside this service; nothing to connect to."})
-        token = backends.token(slot.key) if token is None else token  # blank field = the saved token
+        token = await backends.call(backends.token, slot.key) if token is None else token  # blank field = the saved token
         try:
             return JSONResponse({"ok": True, "message": await slot.probe(url, token or "")})
         except ProbeError as error:

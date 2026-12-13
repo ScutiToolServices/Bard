@@ -6,12 +6,17 @@ name: bard
 
 services:
   bard:
-    extra_hosts: ["host.docker.internal:host-gateway"]  # reaches services published on the host
-    build: .
+    build:
+      context: .
+      args:
+        BUILTIN: ${BUILTIN:-1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # reaches services published on the host
     restart: unless-stopped
     environment:
-      SERVICE_VOICE: ${SERVICE_VOICE:-}
       SERVICE_ADMIN_PASSWORD: ${SERVICE_ADMIN_PASSWORD:?set SERVICE_ADMIN_PASSWORD in .env (it unlocks the token page)}
+      SERVICE_DATA_DIR: /data
+      SERVICE_PORT: 29400
     ports:
       - "${SERVICE_BIND:-0.0.0.0}:${SERVICE_PORT:-29400}:29400"
     volumes:
