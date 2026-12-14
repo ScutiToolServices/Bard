@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0
+
+- Speech can also come from OpenAI: choose the API and a model name on the Model connections page.
+
 ## 2.0.1
 
 - The Docker image no longer holds uv's download cache, so it is smaller.

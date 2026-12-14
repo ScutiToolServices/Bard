@@ -23,7 +23,7 @@ from starlette.staticfiles import StaticFiles
 from scuti_bard import Bard, BardError, EngineFailed
 
 from .admin_api import Backends, Slot, Usage, register
-from .backend import SPEECH_SLOT, BardSelection, probe_speech
+from .backend import SPEECH_APIS, SPEECH_SLOT, BardSelection, probe_speech
 from .config import Settings
 from .contract import SpeakResult, VoiceList
 from .errors import IdentityRequired, QuotaExceeded
@@ -211,8 +211,8 @@ def build_app(
     if config is not None:
         register(mcp, connect=CONNECT, service="Bard", admin_password=base.admin_password, usage=usage,
                  backends=backends, tokens=tokens, status=status, playground=PLAYGROUND, slots=[
-            Slot(SPEECH_SLOT, "Speech", "Leave the address empty to use built-in Paradee. Connect LocalRouter or a compatible speech server to use it instead.",
-                 probe_speech, "http://127.0.0.1:29656", local=True),
+            Slot(SPEECH_SLOT, "Speech", "Leave the address empty to use built-in Paradee. Or connect LocalRouter (or compatible) or OpenAI.",
+                 probe_speech, "http://127.0.0.1:29656", local=True, apis=SPEECH_APIS),
         ])
 
         def is_admin(request: Request) -> bool:

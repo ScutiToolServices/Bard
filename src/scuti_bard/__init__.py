@@ -4,6 +4,7 @@ from .audio import encode_mp3, wav_seconds
 from .connectors import (
     DEFAULT_VOICE,
     HttpConnector,
+    OpenAIConnector,
     ParadeeConnector,
     SpeechConnector,
     VOICES,
@@ -19,6 +20,7 @@ __all__ = [
     "SpeechConnector",
     "ParadeeConnector",
     "HttpConnector",
+    "OpenAIConnector",
     "VOICES",
     "DEFAULT_VOICE",
     "download",

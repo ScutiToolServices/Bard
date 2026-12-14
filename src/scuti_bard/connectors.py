@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import importlib.metadata
+import io
 import os
 import time
+import wave
 from pathlib import Path
 from typing import Protocol, Sequence
+from urllib.parse import quote
 
 import httpx
 
@@ -15,6 +18,7 @@ from .errors import BardError, EngineFailed, VoiceUnavailable
 
 VOICES = ("af_heart", "bf_isabella", "am_puck", "bm_fable")
 DEFAULT_VOICE = "af_heart"
+OPENAI_VOICES = ("alloy", "ash", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer")
 
 _PARADEE_MODEL = "onnx/paradee_int8.onnx"
 _PARADEE_CONFIG = "config.json"
@@ -214,7 +218,7 @@ class HttpConnector:
         return list(self._voices)
 
     async def synthesize(self, text: str, voice: str) -> bytes:
-        payload = {"input": text, "voice": voice, "response_format": "wav"}
+        payload = self._payload(text, voice)
         own = self._client is None
         http = self._client if self._client is not None else self._new_client()
         try:
@@ -233,6 +237,9 @@ class HttpConnector:
         _raise_for_status(reply.status_code, f"Voice '{voice}' is not available.")
         return reply.content
 
+    def _payload(self, text: str, voice: str) -> dict:
+        return {"input": text, "voice": voice, "response_format": "wav"}
+
     async def identity(self) -> str | None:
         try:
             model = await self.model()
@@ -246,3 +253,61 @@ class HttpConnector:
             return True
         except BardError:
             return False
+
+
+def _wav(pcm: bytes) -> bytes:
+    """OpenAI's "pcm" speech (16-bit mono at 24 kHz) as a WAV file."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(24000)
+        file.writeframes(pcm)
+    return out.getvalue()
+
+
+class OpenAIConnector(HttpConnector):
+    """Speech by OpenAI with the model you name."""
+
+    def __init__(
+        self,
+        model: str,
+        token: str,
+        url: str = "",
+        voices: Sequence[str] = OPENAI_VOICES,
+        *,
+        timeout_s: float = 60.0,
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
+        super().__init__(url or "https://api.openai.com", token, voices, timeout_s=timeout_s, client=client)
+        self._name = model
+
+    async def model(self) -> str:
+        """The configured model, checked with OpenAI at most every 30 s."""
+        if self._model is not None and time.monotonic() - self._model_at < _MODELS_TTL_S:
+            return self._model
+        own = self._client is None
+        http = self._client if self._client is not None else self._new_client()
+        try:
+            try:
+                reply = await http.get(f"{self._url}/v1/models/{quote(self._name, safe='')}",
+                                       headers=self._headers(), follow_redirects=False)
+            except (httpx.HTTPError, httpx.InvalidURL) as error:
+                raise EngineFailed("The speech service could not be reached.") from error
+        finally:
+            if own:
+                await http.aclose()
+        if not 200 <= reply.status_code < 300:
+            raise EngineFailed("The speech model could not be read.")
+        self._model, self._model_at = self._name, time.monotonic()
+        return self._name
+
+    def _payload(self, text: str, voice: str) -> dict:
+        # Raw PCM: a streamed WAV header need not carry the real length.
+        return {"model": self._name, "input": text, "voice": voice, "response_format": "pcm"}
+
+    async def synthesize(self, text: str, voice: str) -> bytes:
+        pcm = await super().synthesize(text, voice)
+        if not pcm or len(pcm) % 2:
+            raise EngineFailed("The speech service did not return audio.")
+        return await asyncio.to_thread(_wav, pcm)
