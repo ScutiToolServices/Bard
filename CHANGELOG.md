@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 - Speech can also come from OpenAI: choose the API and a model name on the Model connections page.
 
