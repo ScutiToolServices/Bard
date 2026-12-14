@@ -10,15 +10,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 COPY pyproject.toml uv.lock ./
 ARG BUILTIN=1
 RUN if [ "$BUILTIN" = "1" ]; then \
-    uv sync --frozen --no-dev --no-install-project --extra builtin --extra service; \
+    uv sync --frozen --no-dev --no-cache --no-install-project --extra builtin --extra service; \
   else \
-    uv sync --frozen --no-dev --no-install-project --extra service; \
+    uv sync --frozen --no-dev --no-cache --no-install-project --extra service; \
   fi
 COPY src ./src
 RUN if [ "$BUILTIN" = "1" ]; then \
-    uv sync --frozen --no-dev --no-editable --extra builtin --extra service; \
+    uv sync --frozen --no-dev --no-cache --no-editable --extra builtin --extra service; \
   else \
-    uv sync --frozen --no-dev --no-editable --extra service; \
+    uv sync --frozen --no-dev --no-cache --no-editable --extra service; \
   fi
 
 EXPOSE 29400
