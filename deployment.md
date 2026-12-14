@@ -3,6 +3,8 @@
 One HTTP and MCP service on port 29400. It runs the built-in Paradee model itself once you download it on the admin
 page, or uses a speech server you connect there.
 
+## Ways to run it
+
 | Path | Guide |
 |---|---|
 | Docker Desktop on this PC | [guide-docker-same-device.md](docs/guide-docker-same-device.md) |

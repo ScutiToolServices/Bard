@@ -52,7 +52,7 @@ apply.
 
 Errors are `TextRejected`, `VoiceUnavailable` and `EngineFailed`, all subclasses of `BardError`.
 
-## Service
+## Run the service
 
 1. Copy `.env.example` to `.env` and set `SERVICE_ADMIN_PASSWORD`.
 2. `run.bat run` (or `uv sync --extra builtin --extra service`, then `uv run python -m scuti_bard.service --dotenv`).
@@ -60,6 +60,10 @@ Errors are `TextRejected`, `VoiceUnavailable` and `EngineFailed`, all subclasses
 
 To use another model, save its address and token under **Model connections** and list its voices in the **Connected
 server voices** setting. Clear the connection to go back to the built-in one.
+
+## Admin page
+
+Sign in at `http://127.0.0.1:29400/admin/` with `SERVICE_ADMIN_PASSWORD`. It downloads the built-in model, makes access tokens, saves model connections, edits settings, shows usage and sends test requests. Every card is described in [the web UI guide](docs/guide-web-ui.md).
 
 ### Tools and routes
 
@@ -87,6 +91,12 @@ server voices** setting. Clear the connection to go back to the built-in one.
 | `SERVICE_MAX_CONCURRENT` / `SERVICE_FFMPEG` | `1` / `ffmpeg` | Jobs at once; ffmpeg program. |
 
 All but the first three can also be changed on the admin page.
+
+## Tests
+
+```bash
+uv run --extra builtin --extra service pytest -q
+```
 
 ## Upgrading from 1.x
 
