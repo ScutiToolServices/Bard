@@ -351,7 +351,7 @@ pre { padding: 14px 16px; border-radius: var(--radius); background: var(--surfac
         <section class="section" aria-labelledby="conn-title">
           <div class="section-heading"><h2 id="conn-title">Saved connections</h2><button type="button" class="small" id="conn-add" aria-controls="conn-form" aria-expanded="false">Add connection</button></div>
           <p class="muted">Save a model address once and reuse it. Editing a connection updates every slot using it; one in use cannot be deleted.</p>
-          <form id="conn-form" class="conn-form" hidden><h3 id="conn-form-title">Add connection</h3><div class="form-grid two"><div class="field"><label for="conn-name">Name</label><input id="conn-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" required></div><div class="field"><label for="conn-url">Model service address</label><input id="conn-url" type="url" autocomplete="off" spellcheck="false" required></div><div class="field"><label for="conn-token">Model API token</label><input id="conn-token" type="password" autocomplete="new-password"><small id="conn-token-help">Saved credentials are never displayed.</small></div><div class="field" id="conn-admin-field" hidden><label for="conn-admin">Model admin password</label><input id="conn-admin" type="password" autocomplete="new-password"><small id="conn-admin-help">Used for reference voice upload and deletion.</small></div></div><div class="row"><button class="primary" id="conn-save">Save connection</button><button type="button" id="conn-cancel">Cancel</button></div></form>
+          <form id="conn-form" class="conn-form" hidden><h3 id="conn-form-title">Add connection</h3><div class="form-grid two"><div class="field"><label for="conn-name">Name</label><input id="conn-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" required></div><div class="field" id="conn-api-field" hidden><label for="conn-api">API</label><select id="conn-api"></select></div><div class="field"><label for="conn-url">Model service address</label><input id="conn-url" type="url" autocomplete="off" spellcheck="false" required><small id="conn-url-help" hidden>Blank uses the provider's own address.</small></div><div class="field"><label for="conn-token">Model API token</label><input id="conn-token" type="password" autocomplete="new-password"><small id="conn-token-help">Saved credentials are never displayed.</small></div><div class="field" id="conn-admin-field" hidden><label for="conn-admin">Model admin password</label><input id="conn-admin" type="password" autocomplete="new-password"><small id="conn-admin-help">Used for reference voice upload and deletion.</small></div></div><div class="row"><button class="primary" id="conn-save">Save connection</button><button type="button" id="conn-cancel">Cancel</button></div></form>
           <p id="conns-empty" class="muted" hidden>No saved connections yet.</p>
           <div class="table-wrap"><table id="conn-table" hidden><thead><tr><th>Name</th><th>Address</th><th>Credentials</th><th>Used by</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="conns"></tbody></table></div>
         </section>
@@ -869,6 +869,16 @@ $("fresh-copy").onclick = async () => {
 
 /* Model services */
 let connections = [];
+const API_NAMES = {localrouter: "LocalRouter or compatible", openai: "OpenAI", anthropic: "Anthropic"};
+const apiSelect = (select, apis, value) => {
+  select.replaceChildren(...apis.map(a => el("option", {value: a, textContent: API_NAMES[a] || a})));
+  if (apis.includes(value)) select.value = value;
+};
+function syncConnectionApi() {
+  const own = $("conn-api").value && $("conn-api").value !== "localrouter";
+  $("conn-url").required = !own;
+  $("conn-url-help").hidden = !own;
+}
 function slotSummary(slot) {
   if (slot.connection) return {state: "ok", text: "Saved connection: " + slot.connection};
   if (slot.url) return {state: "ok", text: "Direct address"};
@@ -905,8 +915,12 @@ function slotCard(slot) {
   const source = () => radios.find(l => l.firstChild.checked).firstChild.value;
 
   const pick = el("select", {id: id + "-conn"});
-  for (const c of connections) pick.append(el("option", {value: c.name, textContent: c.name}));
+  const apis = slot.apis || ["localrouter"];
+  for (const c of connections) if (apis.includes(c.api || "localrouter")) pick.append(el("option", {value: c.name, textContent: c.name}));
   if (slot.connection) pick.value = slot.connection;
+  const api = el("select", {id: id + "-api"});
+  apiSelect(api, apis, slot.api);
+  const model = el("input", {id: id + "-model", type: "text", value: slot.model || "", maxLength: 200, autocomplete: "off", spellcheck: false});
   const url = el("input", {id: id + "-url", type: "url", value: slot.url, autocomplete: "off", spellcheck: false});
   const token = el("input", {id: id + "-token", type: "password", autocomplete: "new-password"});
   const admin = el("input", {id: id + "-admin", type: "password", autocomplete: "new-password"});
@@ -918,8 +932,13 @@ function slotCard(slot) {
   const urlField = field(url, "Model service address", hint);
   const tokenField = field(token, "Model API token", el("small", {textContent: slot.token_set ? "Token saved. Leave blank to keep it, or enter a replacement." : "No token saved."}));
   const adminField = slot.admin ? field(admin, slot.admin, el("small", {textContent: slot.admin_set ? "Password saved. Leave blank to keep it, or enter a replacement." : "Required for reference upload and deletion."})) : null;
+  const apiField = field(api, "API");
+  const modelField = field(model, "Model name");
+  const chosenApi = () => source() === "connection" ? connections.find(c => c.name === pick.value)?.api || "localrouter" : api.value;
   const sync = () => {
     const s = source();
+    apiField.hidden = s !== "remote" || apis.length < 2;
+    modelField.hidden = s === "local" || chosenApi() === "localrouter";
     pickField.hidden = s !== "connection";
     urlField.hidden = s === "local";
     tokenField.hidden = s !== "remote";
@@ -930,7 +949,7 @@ function slotCard(slot) {
     else if (s === "remote") url.value = typed;
   };
   for (const label of radios) label.firstChild.onchange = sync;
-  pick.onchange = sync; sync();
+  pick.onchange = sync; api.onchange = sync; sync();
 
   const result = el("p", {className: "result", role: "status"});
   const run = async (button, work) => {
@@ -939,7 +958,9 @@ function slotCard(slot) {
     finally { button.disabled = false; }
   };
   const picked = () => source() === "connection" ? pick.value : "";
-  const values = () => picked() ? {connection: picked()} : {url: source() === "local" ? "" : url.value.trim()};
+  const named = () => modelField.hidden ? {} : {model: model.value.trim()};
+  const values = () => picked() ? {connection: picked(), ...named()}
+    : source() === "local" ? {url: ""} : {url: url.value.trim(), api: api.value, ...named()};
   const save = el("button", {type: "button", className: "primary small", textContent: "Save"});
   save.onclick = () => run(save, async () => {
     const body = values();
@@ -960,7 +981,7 @@ function slotCard(slot) {
   const actions = el("div", {className: "row"}, save, test);
   if (slot.token_set && slot.mode === "remote" && !slot.connection) {
     const clear = el("button", {type: "button", className: "small", textContent: "Clear token"});
-    clear.onclick = () => run(clear, async () => { show(await call("backends/" + slot.key, "PUT", {url: url.value.trim(), token: ""})); flash("Token cleared"); refreshHealth(); });
+    clear.onclick = () => run(clear, async () => { show(await call("backends/" + slot.key, "PUT", {url: url.value.trim(), token: "", api: slot.api, model: slot.model})); flash("Token cleared"); refreshHealth(); });
     actions.append(clear);
   }
   if (slot.source === "saved") {
@@ -972,7 +993,7 @@ function slotCard(slot) {
     actions.append(reset);
   }
   panel.append(el("fieldset", {className: "source"}, el("legend", {textContent: "Model source"}), el("div", {className: "row"}, ...radios)),
-    pickField, urlField, tokenField, ...(adminField ? [adminField] : []), actions);
+    pickField, apiField, urlField, modelField, tokenField, ...(adminField ? [adminField] : []), actions);
 
   const meta = el("div", {className: "slot-meta"});
   const address = slot.url || saved?.url;
@@ -988,6 +1009,10 @@ function show(data) {
   showOverview();
   $("slots").replaceChildren(...data.backends.map(slotCard));
   $("conn-admin-field").hidden = !data.backends.some(s => s.admin);
+  const allApis = [...new Set(data.backends.flatMap(s => s.apis || ["localrouter"]))];
+  apiSelect($("conn-api"), allApis, $("conn-api").value);
+  $("conn-api-field").hidden = allApis.length < 2;
+  syncConnectionApi();
   $("conn-table").hidden = !connections.length;
   $("conns-empty").hidden = connections.length > 0;
   $("conns").replaceChildren(...connections.map(c => {
@@ -995,7 +1020,7 @@ function show(data) {
     edit.setAttribute("aria-label", "Edit " + c.name);
     edit.onclick = () => {
       openConnectionForm("Edit connection");
-      $("conn-name").value = c.name; $("conn-url").value = c.url; $("conn-token").value = ""; $("conn-admin").value = "";
+      $("conn-name").value = c.name; $("conn-api").value = c.api || "localrouter"; syncConnectionApi(); $("conn-url").value = c.url; $("conn-token").value = ""; $("conn-admin").value = "";
       $("conn-token-help").textContent = c.token_set ? "Token saved. Leave blank to keep it, or enter a replacement." : "No token saved.";
       $("conn-admin-help").textContent = c.admin_set ? "Password saved. Leave blank to keep it, or enter a replacement." : "Used for reference voice upload and deletion.";
       $("conn-name").focus();
@@ -1020,6 +1045,7 @@ $("conn-form").onsubmit = async event => {
   event.preventDefault(); $("error").textContent = "";
   $("conn-save").disabled = true;
   const body = {url: $("conn-url").value.trim()};
+  if ($("conn-api").value) body.api = $("conn-api").value;
   if ($("conn-token").value) body.token = $("conn-token").value;
   if ($("conn-admin").value) body.admin_password = $("conn-admin").value;
   try {
@@ -1036,12 +1062,14 @@ function openConnectionForm(title) {
 }
 function clearConnectionForm() {
   $("conn-form").reset();
+  syncConnectionApi();
   $("conn-form").hidden = true;
   $("conn-add").setAttribute("aria-expanded", "false");
   $("conn-form-title").textContent = "Add connection";
   $("conn-token-help").textContent = "Saved credentials are never displayed.";
   $("conn-admin-help").textContent = "Used for reference voice upload and deletion.";
 }
+$("conn-api").onchange = syncConnectionApi;
 $("conn-add").onclick = () => {
   if (!$("conn-form").hidden) return clearConnectionForm();
   clearConnectionForm(); openConnectionForm("Add connection"); $("conn-name").focus();

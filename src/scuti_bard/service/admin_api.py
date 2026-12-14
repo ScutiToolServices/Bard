@@ -3,8 +3,9 @@ to the others). It adds, next to the existing /admin/settings:
 
   GET  /admin/status               uptime, usage per user, and service-specific items
   GET  /admin/backends             the model-service slots: local or a URL, whether a token is saved (never the token)
-  PUT  /admin/backends/{key}       {"url", "token", "admin_password"?}: url "" = run it in this service; token omitted = keep the saved one;
-                                   a slot with `admin` set needs the model's admin password with its address
+  PUT  /admin/backends/{key}       {"url", "token", "api"?, "model"?, "admin_password"?}: url "" = run it in this service (for the
+                                   "openai" and "anthropic" APIs it means their own address); token omitted = keep the saved one
+                                   unless the API changes; a slot with `admin` set needs the model's admin password with its address
   DELETE /admin/backends/{key}     forget the saved value, go back to the environment variable
   POST /admin/backends/{key}/test  {"url", "token"} or {"connection"} optional (the form's unsaved values); calls the model service
   PUT  /admin/backends/{key}       also takes {"connection": name}: use a saved connection (see below)
@@ -35,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
 from typing import Any, AsyncIterator, Awaitable, Callable, TypeVar
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from starlette.requests import Request
@@ -51,6 +52,10 @@ MAX_TOKEN = 500
 MAX_CONNECTIONS = 50
 CONNECTIONS = "_connections"  # reserved key in backends.json: {name: {"url", "token"}}
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}")
+MAX_MODEL = 200
+# The only server APIs a tool speaks. "localrouter" also covers any server with the same API.
+APIS = ("localrouter", "openai", "anthropic")
+PROVIDER_URLS = {"openai": "https://api.openai.com", "anthropic": "https://api.anthropic.com"}
 
 
 class ProbeError(Exception):
@@ -163,12 +168,13 @@ class Backends:
         row, source = self._row(key)
         url = (row.get("url") or "").strip().rstrip("/")
         use = (self._saved.get(key) or {}).get("use") if source == "saved" else None
-        return {"mode": "remote" if url else "local", "url": url, "token_set": bool(row.get("token")), "admin_set": bool(row.get("admin_password")), "source": source,
+        api, model = self.provider(key)
+        return {"api": api, "model": model, "mode": "remote" if url else "local", "url": url, "token_set": bool(row.get("token")), "admin_set": bool(row.get("admin_password")), "source": source,
                 "connection": use if isinstance(use, str) else ""}
 
     def connections(self) -> list[dict[str, Any]]:
         self._load()
-        return [{"name": n, "url": r.get("url") or "", "token_set": bool(r.get("token")), "admin_set": bool(r.get("admin_password")),
+        return [{"name": n, "url": r.get("url") or "", "api": r.get("api") or "localrouter", "token_set": bool(r.get("token")), "admin_set": bool(r.get("admin_password")),
                  "used_by": [k for k, v in self._saved.items() if k != CONNECTIONS and v.get("use") == n]}
                 for n, r in sorted(self._saved.get(CONNECTIONS, {}).items()) if isinstance(r, dict)]
 
@@ -176,6 +182,17 @@ class Backends:
         self._load()
         row = self._saved.get(CONNECTIONS, {}).get(name)
         return (row.get("url") or "", row.get("token") or "") if isinstance(row, dict) else None
+
+    def provider(self, key: str) -> tuple[str, str]:
+        """(api, model) of the slot: the API the saved address speaks, and the model name for this job."""
+        row, source = self._row(key)
+        own = self._saved.get(key) or {} if source == "saved" else row
+        return row.get("api") or "localrouter", own.get("model") or ""
+
+    def connection_api(self, name: str) -> str:
+        self._load()
+        row = self._saved.get(CONNECTIONS, {}).get(name)
+        return (row.get("api") or "localrouter") if isinstance(row, dict) else "localrouter"
 
     def admin_password(self, key: str) -> str:
         """The model service's admin password for the slot (from its connection when it uses one)."""
@@ -186,17 +203,22 @@ class Backends:
         row = self._saved.get(CONNECTIONS, {}).get(name)
         return (row.get("admin_password") or "") if isinstance(row, dict) else ""
 
-    def use(self, key: str, name: str) -> None:
+    def use(self, key: str, name: str, model: str = "") -> None:
         """Point a slot at a saved connection."""
         self._load()
-        self._write({**self._saved, key: {"use": name}})
+        self._write({**self._saved, key: {"use": name, **({"model": model} if model else {})}})
 
-    def save_connection(self, name: str, url: str, token: str | None, admin: str | None = None) -> None:
-        """`token` and `admin` None keep the current value; "" clears it."""
+    def save_connection(self, name: str, url: str, token: str | None, admin: str | None = None,
+                        api: str | None = None) -> None:
+        """`token`, `admin` and `api` None keep the current value; "" clears it. A new API drops the saved token."""
         self._load()
         known = self._saved.get(CONNECTIONS, {})
         old = known.get(name) or {}
-        row = {"url": url, "token": (old.get("token") or "") if token is None else token}
+        before = old.get("api") or "localrouter"
+        api = api or before
+        row = {"url": url, "token": ((old.get("token") or "") if api == before else "") if token is None else token}
+        if api != "localrouter":
+            row["api"] = api
         if admin or (admin is None and old.get("admin_password")):
             row["admin_password"] = (old.get("admin_password") or "") if admin is None else admin
         self._write({**self._saved, CONNECTIONS: {**known, name: row}})
@@ -206,10 +228,16 @@ class Backends:
         known = {n: r for n, r in self._saved.get(CONNECTIONS, {}).items() if n != name}
         self._write({**self._saved, CONNECTIONS: known})
 
-    def set(self, key: str, url: str, token: str | None, admin: str | None = None) -> None:
-        """`token` and `admin` None keep the current value; "" clears it."""
+    def set(self, key: str, url: str, token: str | None, admin: str | None = None,
+            api: str = "localrouter", model: str = "") -> None:
+        """`token` and `admin` None keep the current value; "" clears it. A new API drops the saved token."""
         row, _ = self._row(key)
-        saved = {"url": url, "token": (row.get("token") or "") if token is None else token}
+        same = (row.get("api") or "localrouter") == api
+        saved = {"url": url, "token": ((row.get("token") or "") if same else "") if token is None else token}
+        if api != "localrouter":
+            saved["api"] = api
+        if model:
+            saved["model"] = model
         if admin or (admin is None and row.get("admin_password")):
             saved["admin_password"] = (row.get("admin_password") or "") if admin is None else admin
         self._write({**self._saved, key: saved})
@@ -242,6 +270,7 @@ class Slot:
     example: str = ""
     local: bool = True
     admin: str = ""  # label of the model service's admin password; set = it is required with the address
+    apis: tuple[str, ...] = ("localrouter",)  # which of APIS this job can use
 
 
 async def _unused(url: str, token: str) -> str:
@@ -265,6 +294,26 @@ async def check(url: str, token: str, path: str, *, method: str = "GET", **kwarg
     if reply.status_code >= 400:
         raise ProbeError(f"The service answered {reply.status_code}.")
     return reply
+
+
+async def probe_provider(api: str, url: str, token: str, model: str) -> str:
+    """The Test button for OpenAI and Anthropic: the key works and the model exists."""
+    if not token:
+        raise ProbeError("Enter the API key.")
+    headers = ({"x-api-key": token, "anthropic-version": "2023-06-01"} if api == "anthropic"
+               else {"Authorization": f"Bearer {token}"})
+    try:
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as http:
+            reply = await http.get(f"{url}/v1/models/{quote(model, safe='')}", headers=headers)
+    except (httpx.HTTPError, ValueError):
+        raise ProbeError("Could not reach that address.") from None
+    if reply.status_code == 401:
+        raise ProbeError("The API key was refused (401).")
+    if reply.status_code == 404:
+        raise ProbeError("That model was not found (404).")
+    if reply.status_code != 200:
+        raise ProbeError(f"The service answered {reply.status_code}.")
+    return f"Connected; model: {model}"
 
 
 def _valid_url(url: str) -> bool:
@@ -293,6 +342,7 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
 
     def describe() -> list[dict[str, Any]]:
         return [{"key": s.key, "label": s.label, "help": s.help, "example": s.example, "local": s.local, "admin": s.admin,
+                 "apis": list(s.apis),
                  **backends.describe(s.key)} for s in slots]
 
     def listing() -> dict[str, Any]:
@@ -308,11 +358,25 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
             return {}
         return data if isinstance(data, dict) else {}
 
+    def model_of(api: str, data: dict[str, Any]) -> str:
+        model = data.get("model", "")
+        if not isinstance(model, str) or len(model) > MAX_MODEL or not model.isprintable():
+            raise ValueError("That model name is not valid.")
+        model = model.strip()
+        if api != "localrouter" and not model:
+            raise ValueError("Enter the model name.")
+        return model
+
+    def api_of(slot: Slot, api: Any) -> str:
+        if api not in slot.apis:
+            raise ValueError(f"{slot.label} cannot use that API.")
+        return api
+
     def cleaned(slot: Slot, data: dict[str, Any]) -> tuple[str, str | None, str | None]:
         url, token, admin = data.get("url", ""), data.get("token"), data.get("admin_password")
         if not isinstance(url, str) or not all(v is None or isinstance(v, str) for v in (token, admin)):
             raise ValueError("Send {\"url\": text, \"token\": text}.")
-        url = url.strip().rstrip("/")
+        url = url.strip().rstrip("/") or PROVIDER_URLS.get(data.get("api"), "")
         if not url and not slot.local:
             raise ValueError(f"{slot.label} needs the address of its model service.")
         if url and not _valid_url(url):
@@ -374,18 +438,21 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
                         raise ValueError("No such saved connection.")
                     if slot.admin and not await backends.call(backends.connection_admin, data["connection"]):
                         raise ValueError(f"That connection has no {slot.admin}. Edit it and add one.")
+                    model = model_of(api_of(slot, await backends.call(backends.connection_api, data["connection"])), data)
                 elif "url" not in data:
                     raise ValueError("Send {\"url\": text, \"token\": text} or {\"connection\": name}.")
                 else:
+                    api = api_of(slot, data.get("api", "localrouter"))
                     url, token, admin = cleaned(slot, data)
+                    model = model_of(api, data) if url else ""
                     if slot.admin and url and not (admin or await backends.call(backends.admin_password, slot.key)):
                         raise ValueError(f"{slot.label} needs its {slot.admin} with the address.")
             except ValueError as error:
                 return JSONResponse({"detail": str(error)}, status_code=422)
             if "connection" in data:
-                await backends.call(backends.use, slot.key, data["connection"])
+                await backends.call(backends.use, slot.key, data["connection"], model)
             else:
-                await backends.call(backends.set, slot.key, url, token, admin)
+                await backends.call(backends.set, slot.key, url, token, admin, api, model)
         return JSONResponse(await backends.call(listing))
 
     @mcp.custom_route("/admin/connections/{name}", methods=["PUT", "DELETE"])
@@ -403,12 +470,14 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
             if not NAME.fullmatch(name):
                 raise ValueError("The name takes 1 to 40 letters, digits, spaces, dots, dashes or underscores.")
             data = await body_of(request)
-            url, token, admin = cleaned(Slot("", "A connection", "", _unused, local=False), data)
+            anything = Slot("", "A connection", "", _unused, local=False, apis=APIS)
+            api = api_of(anything, data["api"]) if "api" in data else None
+            url, token, admin = cleaned(anything, data)
             if await backends.call(backends.connection, name) is None and len(await backends.call(backends.connections)) >= MAX_CONNECTIONS:
                 raise ValueError("Too many saved connections.")
         except ValueError as error:
             return JSONResponse({"detail": str(error)}, status_code=422)
-        await backends.call(backends.save_connection, name, url, token, admin)
+        await backends.call(backends.save_connection, name, url, token, admin, api)
         return JSONResponse(await backends.call(listing))
 
     @mcp.custom_route("/admin/backends/{key}/test", methods=["POST"])
@@ -420,20 +489,31 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
             return JSONResponse({"detail": "No such model service slot."}, status_code=404)
         data = await body_of(request)
         picked = data.get("connection")
+        saved_api, saved_model = await backends.call(backends.provider, slot.key)
         try:
             if "connection" in data:
                 connection = await backends.call(backends.connection, picked) if isinstance(picked, str) else None
                 if connection is None:
                     raise ValueError("No such saved connection.")
                 url, token = connection
+                api = api_of(slot, await backends.call(backends.connection_api, picked))
+                model = model_of(api, data)
+            elif "url" in data:
+                api = api_of(slot, data.get("api", "localrouter"))
+                url, token, _ = cleaned(slot, data)
+                model = model_of(api, data) if url else ""
             else:
-                url, token, _ = cleaned(slot, data) if "url" in data else ((await backends.call(backends.get, slot.key) or ("", ""))[0], None, None)
+                url, token = (await backends.call(backends.get, slot.key) or ("", ""))[0], None
+                api, model = saved_api, saved_model
         except ValueError as error:
             return JSONResponse({"detail": str(error)}, status_code=422)
         if not url:
             return JSONResponse({"ok": True, "message": "Runs inside this service; nothing to connect to."})
-        token = await backends.call(backends.token, slot.key) if token is None else token  # blank field = the saved token
+        if token is None:  # blank field = the saved token, never one saved for another API
+            token = await backends.call(backends.token, slot.key) if api == saved_api else ""
         try:
+            if api != "localrouter":
+                return JSONResponse({"ok": True, "message": await probe_provider(api, url, token or "", model)})
             return JSONResponse({"ok": True, "message": await slot.probe(url, token or "")})
         except ProbeError as error:
             return JSONResponse({"ok": False, "message": str(error)})

@@ -7,12 +7,14 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-from scuti_bard import Bard, BardError, HttpConnector, ParadeeConnector
+from scuti_bard import Bard, BardError, HttpConnector, OpenAIConnector, ParadeeConnector
+from scuti_bard.connectors import OPENAI_VOICES, VOICES
 
 from .admin_api import Backends, ProbeError
 from .config import Settings
 
 SPEECH_SLOT = "speech"
+SPEECH_APIS = ("localrouter", "openai")
 
 
 async def probe_speech(url: str, token: str) -> str:
@@ -35,7 +37,7 @@ class BardSelection:
         self._local = None if bard_factory else ParadeeConnector(self._models_dir)
         self._injected = bard_factory() if bard_factory else None
         self._max_concurrent: int | None = None
-        self._http_key: tuple[str, str, tuple[str, ...]] | None = None
+        self._http_key: tuple[str, str, tuple[str, ...], str, str] | None = None
         self._http: HttpConnector | None = None
         self._local_bard: tuple[tuple[int, str], Bard] | None = None
         self._remote_bard: tuple[tuple[int, str], Bard] | None = None
@@ -84,9 +86,15 @@ class BardSelection:
         if remote is None:
             return self._builtin(options), False, preferred
         url, token = remote
-        key = (url, token, voices)
+        api, model = await self._backends.call(self._backends.provider, SPEECH_SLOT)
+        key = (url, token, voices, api, model)
         if key != self._http_key:
-            self._http = HttpConnector(url, token=token, voices=voices)
+            if api == "openai":
+                # Paradee's names mean nothing to OpenAI, so only names the admin added count.
+                named = [voice for voice in voices if voice not in VOICES]
+                self._http = OpenAIConnector(model, token, url, voices=named or OPENAI_VOICES)
+            else:
+                self._http = HttpConnector(url, token=token, voices=voices)
             self._http_key = key
             self._remote_bard = None
         if self._remote_bard is None or self._remote_bard[0] != options:

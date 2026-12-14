@@ -8,8 +8,8 @@ Text to speech, built two ways from one repository:
 | Service | `scuti_bard.service` | HTTP and MCP on port 29400, admin page, tokens, stored audio, Docker |
 
 The built-in model is [Paradee](https://github.com/ScutiModelLibraries/scuti_tts_paradee), run on the CPU, with four
-voices: `af_heart` (default), `bf_isabella`, `am_puck`, `bm_fable`. It can be swapped for LocalRouter or any server
-with the same speech API.
+voices: `af_heart` (default), `bf_isabella`, `am_puck`, `bm_fable`. It can be swapped for LocalRouter (or any server
+with the same speech API) or OpenAI.
 
 Python 3.12 or newer. MP3 output needs `ffmpeg`.
 
@@ -46,6 +46,9 @@ bard = Bard(HttpConnector("http://127.0.0.1:29656", token="...", voices=["af_hea
 
 `HttpConnector` calls `POST /v1/audio/speech` and `GET /v1/models` with `Authorization: Bearer <token>`. Any object with
 `voices`, `synthesize`, `identity` and `ready` (see `SpeechConnector`) works too.
+
+`OpenAIConnector(model, key)` speaks with OpenAI. Its voices are OpenAI's (`alloy` and others); Paradee's names do not
+apply.
 
 Errors are `TextRejected`, `VoiceUnavailable` and `EngineFailed`, all subclasses of `BardError`.
 

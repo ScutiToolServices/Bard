@@ -16,7 +16,7 @@ This file is the one instruction file for every coding agent; `CLAUDE.md` only i
 - Speech logic lives in the package (`src/scuti_bard/`). The service (`service/`) adds only HTTP, MCP, admin, tokens, settings and storage. The package never imports the service.
 - `scuti_tts_paradee` is an optional extra: import it only inside functions. It is pinned to a commit in `pyproject.toml`.
 - Nothing downloads during a request. Weights go to `<state folder>/models` through the admin button or `download()`.
-- The `speech` slot: nothing saved means the built-in model; a saved address means `HttpConnector`. Addresses and tokens are saved only on the admin page.
+- The `speech` slot: nothing saved means the built-in model; a saved address means `HttpConnector`, or `OpenAIConnector` when its API is OpenAI. Addresses and tokens are saved only on the admin page.
 - Error messages hold no paths, addresses or tokens. Never read or print `.env`.
 - Blocking IO runs through `asyncio.to_thread`; ffmpeg is an asyncio subprocess.
 - With `SERVICE_ADMIN_PASSWORD` set, callers need their own token; without it an exposed bind refuses to start.

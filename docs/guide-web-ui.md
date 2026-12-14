@@ -19,7 +19,7 @@ Use the tabs below the service name to open each admin page. The URL hash links 
 ## Model connections
 
 The one slot is **Speech**. With no address saved, Bard runs its built-in Paradee model. To use another model, choose a
-saved connection or **Another address**, enter the address and token of LocalRouter or a compatible server, then **Test
+saved connection or **Another address**, choose the API (LocalRouter or compatible, or OpenAI; OpenAI also needs a model name and may leave the address blank), enter the address and token, then **Test
 connection** and **Save**. The test names the server's active speech model. Its voices cannot be listed, so type them
 into the **Connected server voices** setting. Credentials are stored in the state folder and never returned.
 
