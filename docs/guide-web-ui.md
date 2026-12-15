@@ -1,6 +1,6 @@
 # Bard: the admin web UI
 
-With the service's admin password configured, open `http://127.0.0.1:29400/admin/` and sign in to manage status, model backends and settings. Public request authentication remains separate from that admin password.
+Open `http://127.0.0.1:29400/admin/`. On first run, enter the setup code from the startup log and choose an admin password; afterwards sign in with it to manage status, model backends and settings. Public request authentication remains separate from that admin password.
 
 ## Navigation
 
@@ -32,7 +32,7 @@ Saved settings override environment defaults. **Reset** removes an option's save
 
 ## Access tokens
 
-**Access tokens** makes one token per caller (Armory, another service). Enter a name, optionally a calls-per-minute limit and an expiry in days, and press **Create token**. The token is shown once: copy it into the caller's configuration (for Armory, the extension's `X-Internal-Token` header). **Revoke** cuts a caller off at once. Tokens are stored as hashes in `tokens.json` beside `settings.json`. With no token, every call to `/mcp` and `/api/*` is refused; `/health` and `/admin` need none.
+**Access tokens** makes one token per caller (Armory, another service). Enter a name, optionally a calls-per-minute limit and an expiry in days, and press **Create token**. The token is shown once: copy it into the caller's configuration (for Armory, the extension's `X-Internal-Token` header). **Revoke** cuts a caller off at once. Tokens are stored as hashes in `tokens.json` beside `settings.json`. The admin page uses the admin password, not a caller token.
 
 ## Connections
 

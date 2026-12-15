@@ -6,11 +6,10 @@
 
 ## Settings
 
-In `.env` next to `docker-compose.yml` (copy `.env.example`):
+For optional startup overrides, copy `.env.example` to `.env` beside `docker-compose.yml`:
 
 | Variable | Default | Effect |
 |---|---|---|
-| `SERVICE_ADMIN_PASSWORD` | none | Required. Unlocks `/admin/` and turns token checks on. |
 | `SERVICE_PORT` / `SERVICE_BIND` | `29400` / `0.0.0.0` | Published port and the address it listens on. |
 | `BUILTIN` | `1` | `0` builds a smaller image without the built-in model; connect a server instead. |
 
@@ -23,7 +22,7 @@ docker compose up -d --build
 curl http://127.0.0.1:29400/health
 ```
 
-Then open `/admin/`, press **Download built-in model**, and make tokens for your callers. To use LocalRouter on this PC
+Complete [admin setup](guide-web-ui.md#admin-setup), then press **Download built-in model**, and make tokens for your callers. To use LocalRouter on this PC
 instead, save `http://host.docker.internal:29656` and its token under **Model connections**.
 
 ## Updating
@@ -35,5 +34,6 @@ instead, save `http://host.docker.internal:29656` and its token under **Model co
 | Symptom | Likely cause |
 |---|---|
 | "Speech is unavailable" | The built-in model is not downloaded, or the connected server cannot be reached. |
+| 403 on `/api` or `/mcp` | Complete [admin setup](guide-web-ui.md#admin-setup) first. |
 | 401 | No token in `X-Internal-Token`, or a wrong or revoked one. |
-| The service refuses to start | `SERVICE_ADMIN_PASSWORD` is empty. |
+| Every call answers 403 | First-run setup is not done. Open `/admin/`, enter the setup code from the startup log and choose an admin password. |

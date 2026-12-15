@@ -36,12 +36,8 @@ def test_as_getter_takes_a_number_or_a_function():
     assert as_getter(lambda: 9)() == 9
 
 
-def test_no_password_means_no_config(tmp_path):
-    assert make_config(Settings(data_dir=tmp_path)) is None
-
-
 def test_live_settings_follow_a_saved_change(tmp_path):
-    base = Settings(data_dir=tmp_path, admin_password="pw", ttl_seconds=3600)
+    base = Settings(data_dir=tmp_path, ttl_seconds=3600)
     config = make_config(base)
     settings = live(base, config)
     assert (settings.ttl_seconds, settings.port) == (3600, 29400)

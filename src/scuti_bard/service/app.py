@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import hmac
+import logging
 import os
 from collections.abc import Callable
 from contextlib import asynccontextmanager
@@ -23,6 +23,7 @@ from starlette.staticfiles import StaticFiles
 from scuti_bard import Bard, BardError, EngineFailed
 
 from .admin_api import Backends, Slot, Usage, register
+from .admin_auth import AdminAuth
 from .backend import SPEECH_APIS, SPEECH_SLOT, BardSelection, probe_speech
 from .config import Settings
 from .contract import SpeakResult, VoiceList
@@ -103,15 +104,12 @@ def build_app(
     config: Config | None = None,
 ) -> Starlette:
     """Build the service. A zero-argument factory can supply a Bard for this app instance."""
-    if settings.exposed_without_auth:
-        raise ValueError("Bard refuses to start: an exposed bind requires SERVICE_ADMIN_PASSWORD.")
-    if not settings.admin_password.strip():
-        config = None
-    elif config is None:
+    if config is None:
         config = make_config(settings)
     base, settings = settings, live(settings, config)
     backends = Backends(base.state_dir / "backends.json")
     tokens = TokenStore(base.state_dir / "tokens.json", "bard_")
+    auth = AdminAuth(base.state_dir)
     usage = Usage()
     selection = BardSelection(settings, backends, bard_factory)
     store = AudioStore(base.audio_dir, lambda: settings.ttl_seconds, lambda: settings.quota_bytes)
@@ -208,68 +206,63 @@ def build_app(
             {"label": "Built-in model", "value": "Downloaded" if downloaded else "Not downloaded"},
         ]
 
-    if config is not None:
-        register(mcp, connect=CONNECT, service="Bard", admin_password=base.admin_password, usage=usage,
-                 backends=backends, tokens=tokens, status=status, playground=PLAYGROUND, slots=[
-            Slot(SPEECH_SLOT, "Speech", "Leave the address empty to use built-in Paradee. Or connect LocalRouter (or compatible) or OpenAI.",
-                 probe_speech, "http://127.0.0.1:29656", local=True, apis=SPEECH_APIS),
-        ])
+    denied = register(mcp, connect=CONNECT, service="Bard", auth=auth, usage=usage,
+                      backends=backends, tokens=tokens, status=status, playground=PLAYGROUND, slots=[
+        Slot(SPEECH_SLOT, "Speech", "Leave the address empty to use built-in Paradee. Or connect LocalRouter (or compatible) or OpenAI.",
+             probe_speech, "http://127.0.0.1:29656", local=True, apis=SPEECH_APIS),
+    ])
 
-        def is_admin(request: Request) -> bool:
-            return hmac.compare_digest(request.headers.get("x-admin-password", "").encode("utf-8"),
-                                       base.admin_password.encode("utf-8"))
+    download_task: asyncio.Task[JSONResponse] | None = None
 
-        download_task: asyncio.Task[JSONResponse] | None = None
+    async def download_builtin() -> JSONResponse:
+        try:
+            bard = await selection.builtin()
+            await bard.download()
+        except Exception:
+            # Model libraries may raise errors containing local paths or upstream details.
+            return JSONResponse({"ok": False, "message": "Could not download the built-in model. Check that built-in support is installed and try again."}, status_code=503)
+        return JSONResponse({"ok": True, "message": "Built-in model downloaded."})
 
-        async def download_builtin() -> JSONResponse:
+    @mcp.custom_route("/admin/download", methods=["POST"])
+    async def admin_download(request: Request) -> Response:
+        nonlocal download_task
+        if (refused := await denied(request)) is not None:
+            return refused
+        if download_task is not None and not download_task.done():
+            return JSONResponse({"ok": False, "message": "A download is already running."}, status_code=409)
+        download_task = asyncio.create_task(download_builtin())
+        return await asyncio.shield(download_task)
+
+    @mcp.custom_route("/admin/settings", methods=["GET", "PUT"])
+    async def admin_settings(request: Request) -> Response:
+        if (refused := await denied(request)) is not None:
+            return refused
+        if request.method == "PUT":
             try:
-                bard = await selection.builtin()
-                await bard.download()
-            except Exception:
-                # Model libraries may raise errors containing local paths or upstream details.
-                return JSONResponse({"ok": False, "message": "Could not download the built-in model. Check that built-in support is installed and try again."}, status_code=503)
-            return JSONResponse({"ok": True, "message": "Built-in model downloaded."})
-
-        @mcp.custom_route("/admin/download", methods=["POST"])
-        async def admin_download(request: Request) -> Response:
-            nonlocal download_task
-            if not is_admin(request):
-                return JSONResponse({"ok": False, "message": "Wrong admin password."}, status_code=401)
-            if download_task is not None and not download_task.done():
-                return JSONResponse({"ok": False, "message": "A download is already running."}, status_code=409)
-            download_task = asyncio.create_task(download_builtin())
-            return await asyncio.shield(download_task)
-
-        @mcp.custom_route("/admin/settings", methods=["GET", "PUT"])
-        async def admin_settings(request: Request) -> Response:
-            if not is_admin(request):
-                return JSONResponse({"detail": "Wrong admin password."}, status_code=401)
-            if request.method == "PUT":
-                try:
-                    values = (await request.json())["values"]
-                    if not isinstance(values, dict):
-                        raise TypeError
-                except (ValueError, KeyError, TypeError):
-                    return JSONResponse({"detail": "Send {\"values\": {...}}."}, status_code=422)
-                try:
-                    await asyncio.to_thread(config.set, values)
-                except ValueError as error:
-                    return JSONResponse({"detail": str(error)}, status_code=422)
-            return JSONResponse({"service": "Bard", "settings": await asyncio.to_thread(config.describe)})
+                values = (await request.json())["values"]
+                if not isinstance(values, dict):
+                    raise TypeError
+            except (ValueError, KeyError, TypeError):
+                return JSONResponse({"detail": "Send {\"values\": {...}}."}, status_code=422)
+            try:
+                await asyncio.to_thread(config.set, values)
+            except ValueError as error:
+                return JSONResponse({"detail": str(error)}, status_code=422)
+        return JSONResponse({"service": "Bard", "settings": await asyncio.to_thread(config.describe)})
 
     app = mcp.streamable_http_app()
     session_lifespan = app.router.lifespan_context
 
     @asynccontextmanager
     async def lifespan(application: Starlette):
+        await auth.log_setup_code(logging.getLogger(__name__))
         await selection.initialize()
         await asyncio.to_thread(store.sweep)
         async with session_lifespan(application) as state:
             yield state
 
     app.router.lifespan_context = lifespan
-    if config is not None:
-        web_dir = Path(os.environ.get("SERVICE_WEB_DIR") or WEB_DIR)
-        app.router.routes.append(Mount("/admin", StaticFiles(directory=web_dir, html=True, check_dir=False)))
-    app.add_middleware(TokenMiddleware, tokens=tokens if base.admin_password.strip() else None)
+    web_dir = Path(os.environ.get("SERVICE_WEB_DIR") or WEB_DIR)
+    app.router.routes.append(Mount("/admin", StaticFiles(directory=web_dir, html=True, check_dir=False)))
+    app.add_middleware(TokenMiddleware, tokens=tokens, auth=auth)
     return app

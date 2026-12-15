@@ -8,6 +8,7 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 from starlette.testclient import TestClient
 
+from tests.seed import PASSWORD, set_password
 from scuti_bard.service.admin_api import Backends, ProbeError, Slot, Usage, check, register
 from scuti_bard.service.tokens import TokenStore
 
@@ -26,12 +27,12 @@ def make(tmp_path, defaults=None, probe=None, local=True, playground=None, admin
 
     usage, backends = Usage(), Backends(tmp_path / "backends.json", defaults)
     mcp = FastMCP("t")
-    register(mcp, service="Test", admin_password="pw", usage=usage, backends=backends, tokens=TokenStore(tmp_path / "tokens.json", "t_"), status=status, playground=playground,
+    register(mcp, service="Test", auth=set_password(tmp_path), usage=usage, backends=backends, tokens=TokenStore(tmp_path / "tokens.json", "t_"), status=status, playground=playground,
              slots=[Slot("one", "Model one", "help", probe or default_probe, "http://127.0.0.1:1", local, admin)])
     return TestClient(mcp.streamable_http_app()), usage, backends, seen
 
 
-PW = {"X-Admin-Password": "pw"}
+PW = {"X-Admin-Password": PASSWORD}
 
 
 def test_playground_descriptor_requires_admin_auth_and_is_returned_unchanged(tmp_path):
@@ -52,7 +53,7 @@ def test_connect_descriptor_is_returned_with_the_status_and_is_optional(tmp_path
         async def status():
             return []
 
-        register(mcp, service="Test", admin_password="pw", usage=Usage(), backends=Backends(tmp_path / "b.json"), tokens=TokenStore(tmp_path / "tokens.json", "t_"),
+        register(mcp, service="Test", auth=set_password(tmp_path), usage=Usage(), backends=Backends(tmp_path / "b.json"), tokens=TokenStore(tmp_path / "tokens.json", "t_"),
                  status=status, slots=[], **extra)
         client = TestClient(mcp.streamable_http_app())
         assert client.get("/admin/status").status_code == 401

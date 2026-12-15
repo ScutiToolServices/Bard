@@ -12,7 +12,6 @@ from pathlib import Path
 from scuti_bard import DEFAULT_VOICE, VOICES
 
 DEFAULT_VOICES = ",".join(VOICES)
-LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 @dataclass(frozen=True)
@@ -28,22 +27,15 @@ class Settings:
     ttl_seconds: int = 24 * 3600
     quota_bytes: int = 200 * 1024 * 1024
     max_concurrent: int = 1
-    # Unlocks /admin/ (settings page). Empty = the page is off and settings stay as the environment set them.
-    admin_password: str = ""
 
     @property
     def state_dir(self) -> Path:
-        """Where settings.json and backends.json live: the first data folder, even after the data folder was moved."""
+        """Where settings.json, backends.json, tokens.json and admin.db live: the first data folder, even after the data folder was moved."""
         return self.config_dir or self.data_dir
 
     @property
     def audio_dir(self) -> Path:
         return self.data_dir / "audio"
-
-    @property
-    def exposed_without_auth(self) -> bool:
-        """Listening beyond loopback with no admin password means no tokens, so anything that can reach the port could call every tool."""
-        return not self.admin_password.strip() and self.host not in LOOPBACK_HOSTS
 
 
 def _from_environment() -> Settings:
@@ -60,7 +52,6 @@ def _from_environment() -> Settings:
         ttl_seconds=int(env("SERVICE_TTL_HOURS", "24")) * 3600,
         quota_bytes=int(env("SERVICE_QUOTA_MB", "200")) * 1024 * 1024,
         max_concurrent=int(env("SERVICE_MAX_CONCURRENT", "1")),
-        admin_password=env("SERVICE_ADMIN_PASSWORD", ""),
     )
 
 

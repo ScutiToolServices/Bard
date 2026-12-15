@@ -9,6 +9,7 @@ from mcp.server.fastmcp import FastMCP
 from starlette.testclient import TestClient
 
 from scuti_bard import OpenAIConnector
+from tests.seed import PASSWORD, set_password
 from scuti_bard.service.admin_api import Backends, Slot, Usage, register
 from scuti_bard.service.tokens import TokenStore
 
@@ -38,10 +39,10 @@ def test_the_speech_slot_takes_openai_but_not_anthropic(tmp_path):
         return []
 
     backends, mcp = Backends(tmp_path / "backends.json"), FastMCP("t")
-    register(mcp, service="Bard", admin_password="pw", usage=Usage(), backends=backends,
+    register(mcp, service="Bard", auth=set_password(tmp_path), usage=Usage(), backends=backends,
              tokens=TokenStore(tmp_path / "tokens.json", "t_"), status=status,
              slots=[Slot("speech", "Speech", "help", probe, apis=("localrouter", "openai"))])
-    client, headers = TestClient(mcp.streamable_http_app()), {"X-Admin-Password": "pw"}
+    client, headers = TestClient(mcp.streamable_http_app()), {"X-Admin-Password": PASSWORD}
     body = {"url": "", "token": "k", "model": "m1"}
     assert client.put("/admin/backends/speech", headers=headers, json={**body, "api": "anthropic"}).status_code == 422
     assert client.put("/admin/backends/speech", headers=headers, json={**body, "api": "openai"}).status_code == 200

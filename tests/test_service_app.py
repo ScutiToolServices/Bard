@@ -5,16 +5,17 @@ from starlette.testclient import TestClient
 
 import scuti_bard.core
 from scuti_bard import Bard, HttpConnector, ParadeeConnector
+from scuti_bard.service.admin_auth import AdminAuth
 from scuti_bard.service.app import build_app
 from scuti_bard.service.backend import BardSelection
 from scuti_bard.service.config import Settings
-from tests.seed import seed_token
+from tests.seed import PASSWORD, seed_token
 from tests.test_package import wav
 
 TOKEN = {"X-Internal-Token": "tok"}
 ANN = {**TOKEN, "X-Requester-Username": "ann"}
 BOB = {**TOKEN, "X-Requester-Username": "bob"}
-ADMIN = {"X-Admin-Password": "pw"}
+ADMIN = {"X-Admin-Password": PASSWORD}
 
 
 class Fake:
@@ -47,7 +48,7 @@ def no_ffmpeg(monkeypatch):
 
 @pytest.fixture
 def settings(tmp_path):
-    return seed_token(Settings(data_dir=tmp_path, admin_password="pw"))
+    return seed_token(Settings(data_dir=tmp_path))
 
 
 def client_for(settings, connector):
@@ -114,3 +115,20 @@ async def test_the_speech_slot_picks_the_connector(settings):
     bard, connected, _ = await selection.current()
     assert connected and isinstance(bard._connector, HttpConnector)
     assert await bard.voices() == ["af_heart", "bf_isabella", "am_puck", "bm_fable"]
+
+
+def test_first_run_setup_closes_everything_then_limits_guesses(tmp_path):
+    settings = Settings(data_dir=tmp_path)
+    with TestClient(build_app(settings)) as client:
+        assert client.get("/admin/state").json() == {"needs_setup": True}
+        assert client.get("/api/voices", headers=ANN).status_code == 403
+        assert client.post("/admin/tokens", headers=ADMIN, json={"name": "x"}).status_code == 401
+        code = AdminAuth(tmp_path).reset_password()
+        assert client.post("/admin/setup", json={"code": "x" * 32, "password": PASSWORD}).status_code == 401
+        assert client.post("/admin/setup", json={"code": code, "password": "short"}).status_code == 422
+        assert client.post("/admin/setup", json={"code": code, "password": PASSWORD}).status_code == 200
+        assert client.post("/admin/setup", json={"code": code, "password": PASSWORD}).status_code == 409
+        assert client.post("/admin/tokens", headers=ADMIN, json={"name": "x"}).status_code == 200
+        wrong = {"X-Admin-Password": "not-the-password"}
+        codes = [client.get("/admin/status", headers=wrong).status_code for _ in range(6)]
+        assert codes == [401] * 5 + [429]
