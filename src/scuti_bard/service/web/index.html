@@ -339,7 +339,7 @@ pre { padding: 14px 16px; border-radius: var(--radius); background: var(--surfac
       <section class="page-panel" data-panel="playground" hidden><p id="playground-description" class="page-description">Send a real public request the way a caller would. A temporary token is made for this session and revoked when you sign out.</p><div id="pg-models" class="pg-models" aria-label="Connected models"></div><section id="playground" aria-label="Public request playground"></section><p id="playground-empty" class="muted" hidden>No public request form is available for this service.</p><p id="playground-talk" hidden><a href="../talk/">Open the live microphone client</a></p></section>
       <section class="page-panel" data-panel="tokens" hidden>
         <p class="page-description">One token per caller. Tokens protect MCP and HTTP API access; they never grant admin access.</p>
-        <form id="token-form"><div class="form-grid"><div class="field"><label for="token-name">Caller name</label><input id="token-name" type="text" maxlength="64" autocomplete="off" required></div><div class="field"><label for="token-rate">Calls per minute (optional)</label><input id="token-rate" type="number" min="1" max="100000"></div><div class="field"><label for="token-days">Expires in days (optional)</label><input id="token-days" type="number" min="1" max="3650"></div></div><div class="row"><button class="primary" id="token-create">Create token</button></div></form>
+        <form id="token-form"><div class="form-grid"><div class="field"><label for="token-name">Caller name</label><input id="token-name" type="text" maxlength="64" autocomplete="off" placeholder="e.g. crawl bot" required></div><div class="field"><label for="token-rate">Calls per minute (optional)</label><input id="token-rate" type="number" min="1" max="100000"></div><div class="field"><label for="token-days">Expires in days (optional)</label><input id="token-days" type="number" min="1" max="3650"></div></div><div class="row"><button class="primary" id="token-create">Create token</button></div></form>
         <div id="fresh" hidden><div class="top"><strong>Your new token</strong><button type="button" id="fresh-copy" class="small">Copy</button></div><code id="fresh-token"></code><small>Copy it now. It cannot be shown again.</small></div><p id="token-status" class="sr-only" role="status"></p>
         <div class="table-wrap"><table id="token-table" hidden><thead><tr><th>Caller</th><th>Created</th><th>Last used</th><th class="num">Limit/min</th><th>Expires</th><th></th></tr></thead><tbody></tbody></table></div><p id="token-empty" class="muted" style="margin-top:24px">No tokens yet. Create one for your first caller.</p>
       </section>
@@ -351,7 +351,7 @@ pre { padding: 14px 16px; border-radius: var(--radius); background: var(--surfac
         <section class="section" aria-labelledby="conn-title">
           <div class="section-heading"><h2 id="conn-title">Saved connections</h2><button type="button" class="small" id="conn-add" aria-controls="conn-form" aria-expanded="false">Add connection</button></div>
           <p class="muted">Save a model address once and reuse it. Editing a connection updates every slot using it; one in use cannot be deleted.</p>
-          <form id="conn-form" class="conn-form" hidden><h3 id="conn-form-title">Add connection</h3><div class="form-grid two"><div class="field"><label for="conn-name">Name</label><input id="conn-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" required></div><div class="field" id="conn-api-field" hidden><label for="conn-api">API</label><select id="conn-api"></select></div><div class="field"><label for="conn-url">Model service address</label><input id="conn-url" type="url" autocomplete="off" spellcheck="false" required><small id="conn-url-help" hidden>Blank uses the provider's own address.</small></div><div class="field"><label for="conn-token">Model API token</label><input id="conn-token" type="password" autocomplete="new-password"><small id="conn-token-help">Saved credentials are never displayed.</small></div><div class="field" id="conn-admin-field" hidden><label for="conn-admin">Model admin password</label><input id="conn-admin" type="password" autocomplete="new-password"><small id="conn-admin-help">Used for reference voice upload and deletion.</small></div></div><div class="row"><button class="primary" id="conn-save">Save connection</button><button type="button" id="conn-cancel">Cancel</button></div></form>
+          <form id="conn-form" class="conn-form" hidden><h3 id="conn-form-title">Add connection</h3><div class="form-grid two"><div class="field"><label for="conn-name">Name</label><input id="conn-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="e.g. Home router" required></div><div class="field" id="conn-api-field" hidden><label for="conn-api">API</label><select id="conn-api"></select></div><div class="field"><label for="conn-url">Model service address</label><input id="conn-url" type="url" autocomplete="off" spellcheck="false" required><small id="conn-url-help" hidden>Blank uses the provider's own address.</small></div><div class="field"><label for="conn-token">Model API token</label><input id="conn-token" type="password" autocomplete="new-password"><small id="conn-token-help">Saved credentials are never displayed.</small></div><div class="field" id="conn-admin-field" hidden><label for="conn-admin">Model admin password</label><input id="conn-admin" type="password" autocomplete="new-password"><small id="conn-admin-help">Used for reference voice upload and deletion.</small></div></div><div class="row"><button class="primary" id="conn-save">Save connection</button><button type="button" id="conn-cancel">Cancel</button></div></form>
           <p id="conns-empty" class="muted" hidden>No saved connections yet.</p>
           <div class="table-wrap"><table id="conn-table" hidden><thead><tr><th>Name</th><th>Address</th><th>Credentials</th><th>Used by</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="conns"></tbody></table></div>
         </section>
@@ -877,6 +877,8 @@ function syncConnectionApi() {
   const own = $("conn-api").value && $("conn-api").value !== "localrouter";
   $("conn-url").required = !own;
   $("conn-url-help").hidden = !own;
+  if (own) $("conn-url").removeAttribute("placeholder");
+  else $("conn-url").placeholder = "http://host.docker.internal:PORT";
 }
 function slotSummary(slot) {
   if (slot.connection) return {state: "ok", text: "Saved connection: " + slot.connection};
@@ -919,7 +921,7 @@ function slotCard(slot) {
   if (slot.connection) pick.value = slot.connection;
   const api = el("select", {id: id + "-api"});
   apiSelect(api, apis, slot.api);
-  const model = el("input", {id: id + "-model", type: "text", value: slot.model || "", maxLength: 200, autocomplete: "off", spellcheck: false});
+  const model = el("input", {id: id + "-model", type: "text", value: slot.model || "", maxLength: 200, autocomplete: "off", spellcheck: false, placeholder: "Model name from your provider"});
   const url = el("input", {id: id + "-url", type: "url", value: slot.url, autocomplete: "off", spellcheck: false});
   const token = el("input", {id: id + "-token", type: "password", autocomplete: "new-password"});
   const admin = el("input", {id: id + "-admin", type: "password", autocomplete: "new-password"});
@@ -943,6 +945,8 @@ function slotCard(slot) {
     tokenField.hidden = s !== "remote";
     if (adminField) adminField.hidden = s !== "remote";
     url.disabled = s !== "remote";
+    if (chosenApi() === "localrouter") url.placeholder = "http://host.docker.internal:PORT";
+    else url.removeAttribute("placeholder");
     hint.hidden = s !== "remote";
     if (s === "connection") url.value = connections.find(c => c.name === pick.value)?.url || "";
     else if (s === "remote") url.value = typed;

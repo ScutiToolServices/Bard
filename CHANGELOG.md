@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Admin page inputs you must fill show an example. The playground text says the token is filled in for you.
+
 ## 2.1.0
 
 - Speech can also come from OpenAI: choose the API and a model name on the Model connections page.
