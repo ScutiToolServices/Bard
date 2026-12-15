@@ -20,6 +20,7 @@ This file is the one instruction file for every coding agent; `CLAUDE.md` only i
 - Error messages hold no paths, addresses or tokens. Never read or print `.env`.
 - Blocking IO runs through `asyncio.to_thread`; ffmpeg is an asyncio subprocess.
 - The admin password is set on first run with a setup code from the log (`admin.db`, hashed). `/api` and `/mcp` answer 403 before that, then need a caller token. `run.bat` resets a lost password.
+- `SERVICE_INTERNAL_TOKEN_FILE` (optional) names a file shared with Citadel. The token in it is accepted like a caller token, never before setup.
 - The admin files in `service/web/`, `admin_api.py` and `tokens.py` started as copies shared with the old services. A shared package is planned when the next tool needs them.
 - Behaviour changes update `README.md`, `deployment.md`, `docs/`, `.env.example`, this file and `CHANGELOG.md` together.
 - Commit with `214214011+scutiii2@users.noreply.github.com`. Publish with `python tools/publish_live.py` only when asked.

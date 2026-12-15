@@ -31,6 +31,7 @@ from .errors import IdentityRequired, QuotaExceeded
 from .identity import owner_from_context
 from .middleware import TokenMiddleware
 from .tokens import TokenStore
+from .internal_token import load_internal_token
 from .options import live, make_config
 from .runtime import Config
 from .service import BardService, public_message
@@ -114,6 +115,7 @@ def build_app(
     selection = BardSelection(settings, backends, bard_factory)
     store = AudioStore(base.audio_dir, lambda: settings.ttl_seconds, lambda: settings.quota_bytes)
     service = BardService(selection, store)
+    internal_token = load_internal_token()
     mcp = FastMCP(name="bard", instructions=INSTRUCTIONS, host=settings.host, port=settings.port)
 
     @mcp.tool(meta={"keywords": ["speak", "say", "read aloud", "tts", "voice", "audio"], "display_label": "Generating speech"})
@@ -264,5 +266,5 @@ def build_app(
     app.router.lifespan_context = lifespan
     web_dir = Path(os.environ.get("SERVICE_WEB_DIR") or WEB_DIR)
     app.router.routes.append(Mount("/admin", StaticFiles(directory=web_dir, html=True, check_dir=False)))
-    app.add_middleware(TokenMiddleware, tokens=tokens, auth=auth)
+    app.add_middleware(TokenMiddleware, tokens=tokens, auth=auth, internal_token=internal_token)
     return app
