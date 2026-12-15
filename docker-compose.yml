@@ -1,6 +1,6 @@
 # Bard text-to-speech MCP server.
-# Start:  docker compose up -d --build        (armory reaches it at http://bard:29400/mcp)
-# Needs a .env next to this file with SERVICE_ADMIN_PASSWORD; create the callers' tokens on /admin/. See .env.example.
+# Start:  docker compose up -d --build        (armory reaches it at http://host.docker.internal:29400/mcp)
+# First run: read the admin setup code in `docker compose logs bard`, then open /admin/ and set the password.
 
 name: bard
 
@@ -14,7 +14,6 @@ services:
       - "host.docker.internal:host-gateway"  # reaches services published on the host
     restart: unless-stopped
     environment:
-      SERVICE_ADMIN_PASSWORD: ${SERVICE_ADMIN_PASSWORD:?set SERVICE_ADMIN_PASSWORD in .env (it unlocks the token page)}
       SERVICE_DATA_DIR: /data
       SERVICE_PORT: 29400
     ports:
@@ -26,14 +25,6 @@ services:
       interval: 15s
       timeout: 5s
       start_period: 30s
-    networks: [citadel]
 
 volumes:
   bard_data:
-
-networks:
-  # Join the Citadel stack's network so armory/ember_api can reach http://bard:29400. Start the Citadel stack first:
-  # it creates this network.
-  citadel:
-    name: citadel_core
-    external: true

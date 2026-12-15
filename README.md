@@ -52,14 +52,18 @@ apply.
 
 Errors are `TextRejected`, `VoiceUnavailable` and `EngineFailed`, all subclasses of `BardError`.
 
-## Service
+## Run the service
 
-1. Copy `.env.example` to `.env` and set `SERVICE_ADMIN_PASSWORD`.
+1. Nothing to configure: `.env` is optional and holds no password.
 2. `run.bat run` (or `uv sync --extra builtin --extra service`, then `uv run python -m scuti_bard.service --dotenv`).
-3. Open `http://127.0.0.1:29400/admin/`, press **Download built-in model**, and make a token under **Access tokens**.
+3. Open `http://127.0.0.1:29400/admin/`, enter the setup code from the startup log, choose an admin password, press **Download built-in model**, and make a token under **Access tokens**.
 
 To use another model, save its address and token under **Model connections** and list its voices in the **Connected
 server voices** setting. Clear the connection to go back to the built-in one.
+
+## Admin page
+
+Sign in at `http://127.0.0.1:29400/admin/` with the password you chose at first run. It downloads the built-in model, makes access tokens, saves model connections, edits settings, shows usage and sends test requests. See the [web UI guide](docs/guide-web-ui.md) for each card and [admin setup](docs/guide-web-ui.md#admin-setup) for `reset-password`.
 
 ### Tools and routes
 
@@ -79,7 +83,6 @@ server voices** setting. Clear the connection to go back to the built-in one.
 | Variable | Default | Purpose |
 |---|---|---|
 | `SERVICE_HOST` / `SERVICE_PORT` | `127.0.0.1` / `29400` | Listen address. |
-| `SERVICE_ADMIN_PASSWORD` | empty | Unlocks `/admin/` and turns token checks on. Required off loopback. |
 | `SERVICE_DATA_DIR` | `.data` in the working folder | Settings, tokens, weights and audio. |
 | `SERVICE_VOICE` / `SERVICE_VOICES` | `af_heart` / the four above | Default voice; voices of a connected server. |
 | `SERVICE_MAX_CHARS` | `5000` | Longest text after Markdown is stripped. |
@@ -87,6 +90,12 @@ server voices** setting. Clear the connection to go back to the built-in one.
 | `SERVICE_MAX_CONCURRENT` / `SERVICE_FFMPEG` | `1` / `ffmpeg` | Jobs at once; ffmpeg program. |
 
 All but the first three can also be changed on the admin page.
+
+## Tests
+
+```bash
+uv run --extra builtin --extra service pytest -q
+```
 
 ## Upgrading from 1.x
 

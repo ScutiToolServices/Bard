@@ -274,11 +274,16 @@ pre { padding: 14px 16px; border-radius: var(--radius); background: var(--surfac
 <section id="signin" class="signin" aria-labelledby="signin-title">
   <img src="service-icon.png" alt="">
   <h1 id="signin-title">Tool service admin</h1>
-  <p class="muted">Manage service access, model connections and runtime settings.</p>
+  <p id="signin-description" class="muted">Manage service access, model connections and runtime settings.</p>
   <form id="login">
+    <div id="setup-fields" hidden>
+      <label for="setup-code">Setup code</label>
+      <input id="setup-code" placeholder="Code from the service logs" maxlength="32" autocomplete="off" spellcheck="false" aria-describedby="error" disabled>
+    </div>
     <label for="password">Admin password</label>
-    <input id="password" type="password" autocomplete="current-password" required aria-describedby="error">
-    <div class="row"><button class="primary" id="signin-button">Sign in</button></div>
+    <input id="password" type="password" placeholder="Enter your password" autocomplete="current-password" required aria-describedby="password-hint error">
+    <small id="password-hint" hidden>Use 12 to 200 printable ASCII characters, with no spaces at either end.</small>
+    <div class="row"><button class="primary" id="signin-button" disabled>Sign in</button></div>
   </form>
 </section>
 <main id="panel" class="content" hidden>
@@ -339,7 +344,7 @@ pre { padding: 14px 16px; border-radius: var(--radius); background: var(--surfac
       <section class="page-panel" data-panel="playground" hidden><p id="playground-description" class="page-description">Send a real public request the way a caller would. A temporary token is made for this session and revoked when you sign out.</p><div id="pg-models" class="pg-models" aria-label="Connected models"></div><section id="playground" aria-label="Public request playground"></section><p id="playground-empty" class="muted" hidden>No public request form is available for this service.</p><p id="playground-talk" hidden><a href="../talk/">Open the live microphone client</a></p></section>
       <section class="page-panel" data-panel="tokens" hidden>
         <p class="page-description">One token per caller. Tokens protect MCP and HTTP API access; they never grant admin access.</p>
-        <form id="token-form"><div class="form-grid"><div class="field"><label for="token-name">Caller name</label><input id="token-name" type="text" maxlength="64" autocomplete="off" required></div><div class="field"><label for="token-rate">Calls per minute (optional)</label><input id="token-rate" type="number" min="1" max="100000"></div><div class="field"><label for="token-days">Expires in days (optional)</label><input id="token-days" type="number" min="1" max="3650"></div></div><div class="row"><button class="primary" id="token-create">Create token</button></div></form>
+        <form id="token-form"><div class="form-grid"><div class="field"><label for="token-name">Caller name</label><input id="token-name" type="text" maxlength="64" autocomplete="off" placeholder="e.g. crawl bot" required></div><div class="field"><label for="token-rate">Calls per minute (optional)</label><input id="token-rate" type="number" min="1" max="100000"></div><div class="field"><label for="token-days">Expires in days (optional)</label><input id="token-days" type="number" min="1" max="3650"></div></div><div class="row"><button class="primary" id="token-create">Create token</button></div></form>
         <div id="fresh" hidden><div class="top"><strong>Your new token</strong><button type="button" id="fresh-copy" class="small">Copy</button></div><code id="fresh-token"></code><small>Copy it now. It cannot be shown again.</small></div><p id="token-status" class="sr-only" role="status"></p>
         <div class="table-wrap"><table id="token-table" hidden><thead><tr><th>Caller</th><th>Created</th><th>Last used</th><th class="num">Limit/min</th><th>Expires</th><th></th></tr></thead><tbody></tbody></table></div><p id="token-empty" class="muted" style="margin-top:24px">No tokens yet. Create one for your first caller.</p>
       </section>
@@ -351,7 +356,7 @@ pre { padding: 14px 16px; border-radius: var(--radius); background: var(--surfac
         <section class="section" aria-labelledby="conn-title">
           <div class="section-heading"><h2 id="conn-title">Saved connections</h2><button type="button" class="small" id="conn-add" aria-controls="conn-form" aria-expanded="false">Add connection</button></div>
           <p class="muted">Save a model address once and reuse it. Editing a connection updates every slot using it; one in use cannot be deleted.</p>
-          <form id="conn-form" class="conn-form" hidden><h3 id="conn-form-title">Add connection</h3><div class="form-grid two"><div class="field"><label for="conn-name">Name</label><input id="conn-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" required></div><div class="field" id="conn-api-field" hidden><label for="conn-api">API</label><select id="conn-api"></select></div><div class="field"><label for="conn-url">Model service address</label><input id="conn-url" type="url" autocomplete="off" spellcheck="false" required><small id="conn-url-help" hidden>Blank uses the provider's own address.</small></div><div class="field"><label for="conn-token">Model API token</label><input id="conn-token" type="password" autocomplete="new-password"><small id="conn-token-help">Saved credentials are never displayed.</small></div><div class="field" id="conn-admin-field" hidden><label for="conn-admin">Model admin password</label><input id="conn-admin" type="password" autocomplete="new-password"><small id="conn-admin-help">Used for reference voice upload and deletion.</small></div></div><div class="row"><button class="primary" id="conn-save">Save connection</button><button type="button" id="conn-cancel">Cancel</button></div></form>
+          <form id="conn-form" class="conn-form" hidden><h3 id="conn-form-title">Add connection</h3><div class="form-grid two"><div class="field"><label for="conn-name">Name</label><input id="conn-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="e.g. Home router" required></div><div class="field" id="conn-api-field" hidden><label for="conn-api">API</label><select id="conn-api"></select></div><div class="field"><label for="conn-url">Model service address</label><input id="conn-url" type="url" autocomplete="off" spellcheck="false" required><small id="conn-url-help" hidden>Blank uses the provider's own address.</small></div><div class="field"><label for="conn-token">Model API token</label><input id="conn-token" type="password" autocomplete="new-password"><small id="conn-token-help">Saved credentials are never displayed.</small></div><div class="field" id="conn-admin-field" hidden><label for="conn-admin">Model admin password</label><input id="conn-admin" type="password" autocomplete="new-password"><small id="conn-admin-help">Used for reference voice upload and deletion.</small></div></div><div class="row"><button class="primary" id="conn-save">Save connection</button><button type="button" id="conn-cancel">Cancel</button></div></form>
           <p id="conns-empty" class="muted" hidden>No saved connections yet.</p>
           <div class="table-wrap"><table id="conn-table" hidden><thead><tr><th>Name</th><th>Address</th><th>Credentials</th><th>Used by</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="conns"></tbody></table></div>
         </section>
@@ -419,6 +424,7 @@ function fail(error) {
   if (error.name === "AbortError") return;
   if (error.status === 401) {
     closeSession();
+    void loadSetupState();
   }
   if ($("panel").hidden) $("login").append($("error"));
   else $("main-content").prepend($("error"));
@@ -765,7 +771,6 @@ function renderConnect(c) {
   add("The address you opened this page with", location.origin, "Use this from other machines when it is a LAN name or IP.");
   const published = location.port || c.port;  // the host port may differ from the container port
   add("The same PC", "http://127.0.0.1:" + published, "A program on this machine.");
-  add("Another Docker container", "http://" + c.host + ":" + c.port, "On the same Docker network (citadel_core).");
   add("A Docker container calling this PC", "http://host.docker.internal:" + published, "Docker Desktop, or Linux with host-gateway.");
   group("Endpoints");
   for (const p of c.paths) {
@@ -878,6 +883,8 @@ function syncConnectionApi() {
   const own = $("conn-api").value && $("conn-api").value !== "localrouter";
   $("conn-url").required = !own;
   $("conn-url-help").hidden = !own;
+  if (own) $("conn-url").removeAttribute("placeholder");
+  else $("conn-url").placeholder = "http://host.docker.internal:PORT";
 }
 function slotSummary(slot) {
   if (slot.connection) return {state: "ok", text: "Saved connection: " + slot.connection};
@@ -920,7 +927,7 @@ function slotCard(slot) {
   if (slot.connection) pick.value = slot.connection;
   const api = el("select", {id: id + "-api"});
   apiSelect(api, apis, slot.api);
-  const model = el("input", {id: id + "-model", type: "text", value: slot.model || "", maxLength: 200, autocomplete: "off", spellcheck: false});
+  const model = el("input", {id: id + "-model", type: "text", value: slot.model || "", maxLength: 200, autocomplete: "off", spellcheck: false, placeholder: "Model name from your provider"});
   const url = el("input", {id: id + "-url", type: "url", value: slot.url, autocomplete: "off", spellcheck: false});
   const token = el("input", {id: id + "-token", type: "password", autocomplete: "new-password"});
   const admin = el("input", {id: id + "-admin", type: "password", autocomplete: "new-password"});
@@ -944,6 +951,8 @@ function slotCard(slot) {
     tokenField.hidden = s !== "remote";
     if (adminField) adminField.hidden = s !== "remote";
     url.disabled = s !== "remote";
+    if (chosenApi() === "localrouter") url.placeholder = "http://host.docker.internal:PORT";
+    else url.removeAttribute("placeholder");
     hint.hidden = s !== "remote";
     if (s === "connection") url.value = connections.find(c => c.name === pick.value)?.url || "";
     else if (s === "remote") url.value = typed;
@@ -1149,7 +1158,54 @@ async function open(candidate) {
   } catch (error) { fail(error); }
   finally { if (version === sessionVersion) $("signin-button").disabled = false; }
 }
-$("login").onsubmit = event => { event.preventDefault(); open($("password").value); };
+async function loadSetupState() {
+  $("signin-button").disabled = true;
+  try {
+    const {needs_setup: needsSetup} = await call("state");
+    $("setup-fields").hidden = !needsSetup;
+    $("setup-code").disabled = !needsSetup;
+    $("setup-code").required = needsSetup;
+    $("password").minLength = needsSetup ? 12 : 0;
+    $("password").maxLength = 200;
+    $("password-hint").hidden = !needsSetup;
+    $("password").autocomplete = needsSetup ? "new-password" : "current-password";
+    $("signin-title").textContent = needsSetup ? "Set up tool service admin" : "Tool service admin";
+    $("signin-description").textContent = needsSetup ?
+      "Enter the setup code from the service logs and choose an admin password." :
+      "Manage service access, model connections and runtime settings.";
+    $("signin-button").textContent = needsSetup ? "Set admin password" : "Sign in";
+    if (!needsSetup) $("setup-code").value = "";
+    if (needsSetup) {
+      if (!$("panel").hidden || password) closeSession();
+      $("setup-code").focus();
+    }
+    $("signin-button").disabled = false;
+    return true;
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      $("login").append($("error"));
+      $("error").textContent = error.message + " Reload this page to retry.";
+    }
+    return false;
+  }
+}
+$("login").onsubmit = async event => {
+  event.preventDefault();
+  const candidate = $("password").value;
+  if ($("setup-fields").hidden) { await open(candidate); return; }
+  $("signin-button").disabled = true;
+  $("error").textContent = "";
+  try {
+    await call("setup", "POST", {code: $("setup-code").value.trim(), password: candidate});
+    if (await loadSetupState()) await open(candidate);
+  } catch (error) {
+    if (error.status === 409) await loadSetupState();
+    // A wrong setup code is not a sign-out: keep both fields for a retry.
+    $("login").append($("error"));
+    $("error").textContent = error.message;
+    $("signin-button").disabled = false;
+  }
+};
 $("form").onsubmit = event => {
   event.preventDefault();
   const values = {};
@@ -1202,8 +1258,13 @@ $("download-model").onclick = async () => {
   }
 };
 window.addEventListener("pagehide", () => { dropPlaygroundToken(); session.abort(); playground?.reset(); clearInterval(refreshTimer); });
-window.addEventListener("pageshow", event => { if (event.persisted && password) open(password); });
-if (password) open(password);
+async function startSignIn() {
+  if (await loadSetupState() && password) await open(password);
+}
+window.addEventListener("pageshow", event => {
+  if (event.persisted) { session = new AbortController(); void startSignIn(); }
+});
+void startSignIn();
 </script>
 </body>
 </html>

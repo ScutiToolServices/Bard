@@ -1,6 +1,8 @@
 """Admin API shared by the tool services Bard, Scribe and Reader (the same file in all three; change one, copy it
 to the others). It adds, next to the existing /admin/settings:
 
+  GET  /admin/state                whether the admin password needs setup
+  POST /admin/setup                set the first admin password using the code from startup logs
   GET  /admin/status               uptime, usage per user, and service-specific items
   GET  /admin/backends             the model-service slots: local or a URL, whether a token is saved (never the token)
   PUT  /admin/backends/{key}       {"url", "token", "api"?, "model"?, "admin_password"?}: url "" = run it in this service (for the
@@ -15,8 +17,8 @@ to the others). It adds, next to the existing /admin/settings:
                                    "rate"?, "expires_days"?} returns the plaintext token once
   DELETE /admin/tokens/{id}        revoke it
 
-All behind the X-Admin-Password header. Slots are saved in `backends.json` beside the other data, so a change applies to
-the next call without a restart.
+All behind the X-Admin-Password header, except state and setup. Slots are saved in `backends.json` beside the other
+data, so a change applies to the next call without a restart.
 
 shortcut: usage counters live in memory (they restart with the service) and the token is stored in clear text in
 `backends.json` because it must be sent as it is; the file is private to the data folder. Upgrade to a secret store if
@@ -25,7 +27,6 @@ the host is shared."""
 from __future__ import annotations
 
 import asyncio
-import hmac
 import json
 import os
 import re
@@ -42,6 +43,7 @@ import httpx
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from .admin_auth import AdminAuth, AttemptGate, AuthError
 from .tokens import TokenStore
 
 _T = TypeVar("_T")
@@ -326,19 +328,51 @@ def _valid_url(url: str) -> bool:
             and not parts.username and not parts.password and not parts.fragment and not parts.query)
 
 
-def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backends: Backends, tokens: TokenStore, slots: list[Slot],
+def register(mcp: Any, *, service: str, auth: AdminAuth, usage: Usage, backends: Backends, tokens: TokenStore, slots: list[Slot],
              status: Callable[[], Awaitable[list[dict[str, str]]]], playground: dict[str, Any] | None = None,
-             connect: dict[str, Any] | None = None) -> None:
+             connect: dict[str, Any] | None = None) -> Callable[[Request], Awaitable[Response | None]]:
     """Add shared admin routes, the optional public-request playground descriptor and the optional `connect` descriptor
     ({"host": docker name, "port": int, "paths": [{"label", "method", "path"}]}, shown on the page as the addresses other
-    services can use); never include credentials."""
+    services can use); never include credentials. Returns the admin password check for routes outside this module."""
     by_key = {slot.key: slot for slot in slots}
 
-    def denied(request: Request) -> Response | None:
-        given = request.headers.get("x-admin-password", "").encode("utf-8")
-        if not hmac.compare_digest(given, admin_password.encode("utf-8")):
-            return JSONResponse({"detail": "Wrong admin password."}, status_code=401)
+    password_gate, setup_gate = AttemptGate(), AttemptGate()
+
+    async def denied(request: Request) -> Response | None:
+        given = request.headers.get("x-admin-password", "")
+        if not given or await asyncio.to_thread(auth.needs_setup):
+            return JSONResponse({"detail": "Admin sign-in required."}, status_code=401)
+        try:
+            await password_gate.check(lambda: auth.check_password(given))
+        except AuthError as error:
+            return JSONResponse({"detail": str(error)}, status_code=error.status)
         return None
+
+    @mcp.custom_route("/admin/state", methods=["GET"])
+    async def admin_state(request: Request) -> Response:
+        return JSONResponse({"needs_setup": await asyncio.to_thread(auth.needs_setup)},
+                            headers={"Cache-Control": "no-store"})
+
+    @mcp.custom_route("/admin/setup", methods=["POST"])
+    async def admin_setup(request: Request) -> Response:
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 4096:
+                return JSONResponse({"detail": "Setup request is too large."}, status_code=413)
+            body.extend(chunk)
+        try:
+            data = json.loads(body)
+        except (ValueError, RecursionError):
+            data = None
+        if not isinstance(data, dict):
+            return JSONResponse({"detail": "Send a setup code and password."}, status_code=422)
+        try:
+            if not await asyncio.to_thread(auth.needs_setup):
+                raise AuthError(409, "Admin setup is already complete.")
+            await setup_gate.check(lambda: auth.setup(data.get("code"), data.get("password")))
+        except AuthError as error:
+            return JSONResponse({"detail": str(error)}, status_code=error.status)
+        return JSONResponse({"ok": True})
 
     def describe() -> list[dict[str, Any]]:
         return [{"key": s.key, "label": s.label, "help": s.help, "example": s.example, "local": s.local, "admin": s.admin,
@@ -387,14 +421,14 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
 
     @mcp.custom_route("/admin/status", methods=["GET"])
     async def admin_status(request: Request) -> Response:
-        if (refused := denied(request)) is not None:
+        if (refused := await denied(request)) is not None:
             return refused
         return JSONResponse({"service": service, "items": await status(), "usage": usage.snapshot(), "playground": playground,
                              "connect": connect})
 
     @mcp.custom_route("/admin/tokens", methods=["GET", "POST"])
     async def admin_tokens(request: Request) -> Response:
-        if (refused := denied(request)) is not None:
+        if (refused := await denied(request)) is not None:
             return refused
         if request.method == "GET":
             return JSONResponse({"tokens": await asyncio.to_thread(tokens.list)})
@@ -409,7 +443,7 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
 
     @mcp.custom_route("/admin/tokens/{token_id}", methods=["DELETE"])
     async def admin_token(request: Request) -> Response:
-        if (refused := denied(request)) is not None:
+        if (refused := await denied(request)) is not None:
             return refused
         if not await asyncio.to_thread(tokens.revoke, request.path_params["token_id"]):
             return JSONResponse({"detail": "No such token."}, status_code=404)
@@ -417,13 +451,13 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
 
     @mcp.custom_route("/admin/backends", methods=["GET"])
     async def admin_backends(request: Request) -> Response:
-        if (refused := denied(request)) is not None:
+        if (refused := await denied(request)) is not None:
             return refused
         return JSONResponse(await backends.call(listing))
 
     @mcp.custom_route("/admin/backends/{key}", methods=["PUT", "DELETE"])
     async def admin_backend(request: Request) -> Response:
-        if (refused := denied(request)) is not None:
+        if (refused := await denied(request)) is not None:
             return refused
         slot = by_key.get(request.path_params["key"])
         if slot is None:
@@ -457,7 +491,7 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
 
     @mcp.custom_route("/admin/connections/{name}", methods=["PUT", "DELETE"])
     async def admin_connection(request: Request) -> Response:
-        if (refused := denied(request)) is not None:
+        if (refused := await denied(request)) is not None:
             return refused
         name = request.path_params["name"]
         if request.method == "DELETE":
@@ -482,7 +516,7 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
 
     @mcp.custom_route("/admin/backends/{key}/test", methods=["POST"])
     async def admin_backend_test(request: Request) -> Response:
-        if (refused := denied(request)) is not None:
+        if (refused := await denied(request)) is not None:
             return refused
         slot = by_key.get(request.path_params["key"])
         if slot is None:
@@ -517,3 +551,5 @@ def register(mcp: Any, *, service: str, admin_password: str, usage: Usage, backe
             return JSONResponse({"ok": True, "message": await slot.probe(url, token or "")})
         except ProbeError as error:
             return JSONResponse({"ok": False, "message": str(error)})
+
+    return denied

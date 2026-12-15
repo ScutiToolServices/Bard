@@ -65,7 +65,7 @@
       };
       const form = node("form", {id: "pg-form"},
         this.field("Service token", this.token),
-        node("p", {className: "description", textContent: "Paste a public service token. Kept only in memory; cleared on reset or sign-out. Requests use the normal quotas, scope and cache. Leave blank only for an unauthenticated local service."}),
+        node("p", {className: "description", textContent: "A temporary token is filled in automatically. You can replace it to test another one. Kept only in memory; cleared on reset or sign-out. Requests use the normal quotas, scope and cache. Leave blank only for an unauthenticated local service."}),
         this.field("Operation", this.operation), this.fields,
         node("div", {className: "pg-actions"}, this.send, this.cancel, reset));
       form.onsubmit = event => { event.preventDefault(); this.run(); };
@@ -117,6 +117,7 @@
         if (type === "textarea" || type === "text" || type === "json") input.maxLength = field.maxLength || TEXT_LIMIT;
         if (type === "json") { input.spellcheck = false; input.setAttribute("aria-describedby", input.id + "-help"); }
         const box = this.field(field.label, input);
+        if (field.placeholder) input.placeholder = field.placeholder;
         if (field.help || type === "json") box.append(node("small", {id: input.id + "-help", className: "description", textContent: field.help || "Valid JSON. Leave optional fields empty to use the service default."}));
         this.fields.append(box);
       }

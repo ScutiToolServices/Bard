@@ -22,8 +22,6 @@ def main() -> None:
                 load_env_file(path)
 
     settings = load_settings()
-    if settings.exposed_without_auth:
-        parser.exit(1, "Bard refuses to start: an exposed bind requires SERVICE_ADMIN_PASSWORD.\n")
     uvicorn.run(build_app(settings), host=settings.host, port=settings.port, log_level="info")
 
 
