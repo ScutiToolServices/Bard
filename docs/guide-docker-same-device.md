@@ -36,4 +36,3 @@ instead, save `http://host.docker.internal:29656` and its token under **Model co
 | "Speech is unavailable" | The built-in model is not downloaded, or the connected server cannot be reached. |
 | 403 on `/api` or `/mcp` | Complete [admin setup](guide-web-ui.md#admin-setup) first. |
 | 401 | No token in `X-Internal-Token`, or a wrong or revoked one. |
-| Every call answers 403 | First-run setup is not done. Open `/admin/`, enter the setup code from the startup log and choose an admin password. |
