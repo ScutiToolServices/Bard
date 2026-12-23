@@ -1,5 +1,7 @@
 """The Bard service: routes, cache, the speech slot and the model download. No model is loaded."""
 
+import re
+
 import pytest
 from starlette.testclient import TestClient
 
@@ -77,12 +79,11 @@ def test_unknown_model_is_never_cached(settings):
     assert len(ids) == 2 and len(fake.calls) == 2
 
 
-def test_voices_health_and_admin_page(settings):
+def test_voices_and_health(settings):
     with client_for(settings, Fake()) as client:
         assert client.get("/health").json() == {"ok": True, "ready": True}
         body = client.get("/api/voices", headers=ANN).json()
         assert body["voices"] == ["af_heart", "am_puck"] == body["models"]["paradee"]
-        assert 'id="download-model"' in client.get("/admin/").text
 
 
 def test_download_needs_the_admin_password(settings):
@@ -132,3 +133,16 @@ def test_first_run_setup_closes_everything_then_limits_guesses(tmp_path):
         wrong = {"X-Admin-Password": "not-the-password"}
         codes = [client.get("/admin/status", headers=wrong).status_code for _ in range(6)]
         assert codes == [401] * 5 + [429]
+
+
+def test_the_admin_page_only_names_files_that_exist(settings):
+    with client_for(settings, Fake()) as client:
+        page = client.get("/admin/")
+        assert "<title>Bard</title>" in page.text
+        assert page.headers["cache-control"] == "no-cache"
+        files = re.findall(r'(?:src|href)="\./([^"]+)"', page.text)
+        replies = {name: client.get(f"/admin/{name}") for name in files}
+        assert files and all(reply.status_code == 200 for reply in replies.values())
+        scripts = [reply for name, reply in replies.items() if name.endswith(".js")]
+        assert scripts and all(reply.headers["content-type"].startswith("text/javascript") for reply in scripts)
+        assert client.get("/admin/status").status_code == 401

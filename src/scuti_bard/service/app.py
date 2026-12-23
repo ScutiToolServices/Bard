@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import mimetypes
 import os
 from collections.abc import Callable
 from contextlib import asynccontextmanager
@@ -44,6 +45,19 @@ INSTRUCTIONS = (
 
 
 WEB_DIR = Path(__file__).with_name("web")
+# Windows can register .js as plain text; browsers refuse to run such a module.
+mimetypes.add_type("text/javascript", ".js")
+
+
+class AdminPage(StaticFiles):
+    """The built page. Its HTML names files that change with each build, so a browser must ask for it again."""
+
+    def file_response(self, full_path, *args, **kwargs) -> Response:
+        response = super().file_response(full_path, *args, **kwargs)
+        if str(full_path).endswith(".html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
 
 # Public client requests retain the ordinary internal-token and owner checks.
 PLAYGROUND = {"operations": [{
@@ -265,6 +279,6 @@ def build_app(
 
     app.router.lifespan_context = lifespan
     web_dir = Path(os.environ.get("SERVICE_WEB_DIR") or WEB_DIR)
-    app.router.routes.append(Mount("/admin", StaticFiles(directory=web_dir, html=True, check_dir=False)))
+    app.router.routes.append(Mount("/admin", AdminPage(directory=web_dir, html=True, check_dir=False)))
     app.add_middleware(TokenMiddleware, tokens=tokens, auth=auth, internal_token=internal_token)
     return app

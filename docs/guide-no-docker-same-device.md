@@ -20,7 +20,7 @@ uv run python -m scuti_bard.service --dotenv
 
 ## Check
 
-Complete [admin setup](guide-web-ui.md#admin-setup), then press **Download built-in model**, then:
+Complete [admin setup](guide-web-ui.md#admin-setup), then press **Download built-in model** under **Models**, then:
 
 ```bash
 curl http://127.0.0.1:29400/health

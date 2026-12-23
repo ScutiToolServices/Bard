@@ -22,8 +22,8 @@ docker compose up -d --build
 curl http://127.0.0.1:29400/health
 ```
 
-Complete [admin setup](guide-web-ui.md#admin-setup), then press **Download built-in model**, and make tokens for your callers. To use LocalRouter on this PC
-instead, save `http://host.docker.internal:29656` and its token under **Model connections**.
+Complete [admin setup](guide-web-ui.md#admin-setup), then press **Download built-in model** under **Models**, and make tokens for your callers. To use LocalRouter on this PC
+instead, save `http://host.docker.internal:29656` and its token under **Models**.
 
 ## Updating
 
