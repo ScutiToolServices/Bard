@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 3.2.0 - 2026-12-23
+
 - The admin page is rebuilt in the look of the other consoles, with light and dark mode and a phone layout. Its pages are Overview, Playground, Models, Tokens, Connect and Settings. Usage is now on Overview, and Model connections is now Models; the old links still open them.
 - The playground can send one request per line and play the results in order.
 - When speech stops using a saved connection, the key of that connection is no longer copied to the new address.
