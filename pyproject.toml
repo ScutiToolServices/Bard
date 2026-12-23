@@ -1,6 +1,6 @@
 [project]
 name = "scuti-bard"
-version = "3.1.0"
+version = "3.2.0"
 description = "Text-to-speech MCP server for Citadel and Ember"
 requires-python = ">=3.12"
 dependencies = [

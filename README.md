@@ -56,14 +56,14 @@ Errors are `TextRejected`, `VoiceUnavailable` and `EngineFailed`, all subclasses
 
 1. Nothing to configure: `.env` is optional and holds no password.
 2. `run.bat run` (or `uv sync --extra builtin --extra service`, then `uv run python -m scuti_bard.service --dotenv`).
-3. Open `http://127.0.0.1:29400/admin/`, enter the setup code from the startup log, choose an admin password, press **Download built-in model**, and make a token under **Access tokens**.
+3. Open `http://127.0.0.1:29400/admin/`, enter the setup code from the startup log, choose an admin password, press **Download built-in model** under **Models**, and make a token under **Tokens**.
 
-To use another model, save its address and token under **Model connections** and list its voices in the **Connected
+To use another model, save its address and key under **Models** and list its voices in the **Connected
 server voices** setting. Clear the connection to go back to the built-in one.
 
 ## Admin page
 
-Sign in at `http://127.0.0.1:29400/admin/` with the password you chose at first run. It downloads the built-in model, makes access tokens, saves model connections, edits settings, shows usage and sends test requests. See the [web UI guide](docs/guide-web-ui.md) for each card and [admin setup](docs/guide-web-ui.md#admin-setup) for `reset-password`.
+Sign in at `http://127.0.0.1:29400/admin/` with the password you chose at first run. It downloads the built-in model, makes access tokens, saves model connections, edits settings, shows usage and sends test requests. See the [web UI guide](docs/guide-web-ui.md) for each page and [admin setup](docs/guide-web-ui.md#admin-setup) for `reset-password`.
 
 ### Tools and routes
 
