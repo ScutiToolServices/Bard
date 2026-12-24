@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Deploy in `run.bat` no longer copies `.env` to the server. Set startup overrides in `.env` on the server itself.
+
 ## 3.2.0 - 2026-12-23
 
 - The admin page is rebuilt in the look of the other consoles, with light and dark mode and a phone layout. Its pages are Overview, Playground, Models, Tokens, Connect and Settings. Usage is now on Overview, and Model connections is now Models; the old links still open them.
